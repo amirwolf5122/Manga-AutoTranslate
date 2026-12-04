@@ -1,0 +1,70 @@
+name: HF Space Reset (amirwolf512)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Reset space to app.py only (fresh history)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_TOKEN_ALT: ${{ secrets.HF_TOKEN_ALT }}
+        run: |
+          set -e
+          GOOD=""
+          for T in "$HF_TOKEN" "$HF_TOKEN_ALT"; do
+            [ -z "$T" ] && continue
+            echo "=== whoami (token ${T:0:6}...) ==="
+            W=$(curl -s -m 20 -H "Authorization: Bearer $T" "https://huggingface.co/api/whoami-v2" || true)
+            echo "$W" | head -c 300; echo
+            if echo "$W" | grep -q '"type":"user"'; then
+              GOOD="$T"
+              echo "token ${T:0:6}... is VALID"
+              break
+            else
+              echo "token ${T:0:6}... invalid"
+            fi
+          done
+          if [ -z "$GOOD" ]; then
+            echo "::error::no valid HF token"
+            exit 1
+          fi
+          git config --global user.name "amirwolf512"
+          git config --global user.email "amirwolf512@users.noreply.github.com"
+          git clone "https://amirwolf512:${GOOD}@huggingface.co/spaces/amirwolf512/Manga-AutoTranslate" space
+          cd space
+          echo "=== space files before reset ==="
+          ls -la | grep -v '^d' | head -20
+          git checkout --orphan fresh-main
+          find . -maxdepth 1 -type f ! -name 'app.py' ! -name 'README.md' -delete 2>/dev/null || true
+          find . -mindepth 1 -maxdepth 1 -type d ! -name '.git' -exec rm -rf {} + 2>/dev/null || true
+          if [ -f README.md ]; then
+            python3 -c "import re; s=open('README.md',encoding='utf-8').read(); m=re.match(r'^---\n.*?\n---', s, flags=re.S); open('README.md','w',encoding='utf-8').write((m.group(0)+'\n') if m else '---\ntitle: Manga AutoTranslate\nsdk: gradio\n---\n')"
+          else
+            printf -- '---\ntitle: Manga AutoTranslate\nsdk: gradio\n---\n' > README.md
+          fi
+          if [ ! -f app.py ]; then
+            echo "print('Manga AutoTranslate')" > app.py
+          fi
+          git rm -rf --cached . -q > /dev/null 2>&1 || true
+          git add -A
+          git -c user.name="amirwolf512" -c user.email="amirwolf512@users.noreply.github.com" \
+            commit -m "app.py only"
+          echo "=== files after reset ==="
+          git show --stat --name-only HEAD | head -10
+          echo "=== push (user:token, then token-only) ==="
+          git remote set-url origin "https://amirwolf512:${GOOD}@huggingface.co/spaces/amirwolf512/Manga-AutoTranslate"
+          if ! git push -f origin fresh-main:main; then
+            echo "--- retry with token as username ---"
+            git remote set-url origin "https://${GOOD}@huggingface.co/spaces/amirwolf512/Manga-AutoTranslate"
+            git push -f origin fresh-main:main
+          fi
+          echo "=== history after reset ==="
+          git log --oneline | head -5
+          echo "SPACE RESET DONE"

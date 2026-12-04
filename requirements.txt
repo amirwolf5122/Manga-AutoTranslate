@@ -1,0 +1,23 @@
+opencv-python-headless>=4.8
+onnxruntime>=1.16
+rapidocr>=3.9.2
+rapidocr-onnxruntime>=1.3
+pillow>=10.0
+numpy>=1.24
+requests>=2.31
+arabic-reshaper>=3.0
+python-bidi>=0.4
+pymupdf>=1.24
+pycryptodome>=3.19
+# v1.14.515 — اختیاری: موتور OCR OpenVINO برای PC x86_64 (لینوکس/ویندوز)
+# تا ۴ برابر سریع‌تر از ORT-CPU روی همان مدل‌ها. اگر نصب نباشد، اپ
+# بی‌صدا با ORT-CPU ادامه میدهد. خاموش‌کردن: MANGA_OV_OCR=0
+# v1.14.516 — فیکسِ کانفلیکتِ pip (بوتِ HF Space خراب شده‌بود):
+# rapidocr-openvino==1.4.4 سقفِ «openvino<=2024.0.0» دارد و با پینِ
+# openvino==2024.1.0 در یک نصبِ واحد → ResolutionImpossible.
+# v1.14.518 — openvino هم از اینجا حذف شد: نصبِ آن با وابستگی‌ها،
+# numpyِ نصب‌شده (مثلاً 2.5 کُلَب) را به 1.26 downgrade میکرد و
+# torch/cv2ِ بیلد‌شده برایِ numpy2 را میشکست. حالا 10_install.py
+# خودش «--no-deps openvino==2024.1.0» + «--no-deps rapidocr-openvino»
+# را نصب میکند (runtime با numpy2 سالم — آزمونِ کاملِ det+rec) و
+# numpy هرگز دست نمیخورد.

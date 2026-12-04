@@ -1,0 +1,29 @@
+name: URL Probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Space-separated URLs to probe (from GH runner)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Probe URLs
+        env:
+          URLS: ${{ inputs.urls }}
+        run: |
+          for u in $URLS; do
+            out=$(curl -s --max-time 25 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36" "$u" || true)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 25 -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36" "$u" || true)
+            nimg=$(printf '%s' "$out" | grep -o '<img' | wc -l)
+            title=$(printf '%s' "$out" | grep -oE '<title>[^<]*</title>' | head -1 | cut -c8-70)
+            echo "$u -> HTTP $code | imgs=$nimg | title=$title"
+          done
