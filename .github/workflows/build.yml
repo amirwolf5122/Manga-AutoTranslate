@@ -1,0 +1,375 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_ocr_models:
+        description: "Bundle OCR models into APK (default: no — runtime download)"
+        type: boolean
+        default: false
+  push:
+    branches: [ main ]
+    paths:
+      - "manga.py"
+      - "manga_sections/**"
+      - "manga_app.py"
+      - "VERSION"
+      - "android/**"
+      - "extract/**"
+      - "waasolver/**"
+      - ".github/workflows/build.yml"
+
+permissions:
+  contents: write
+
+env:
+  SPIDERMONKEY: v159.0-aistudio2api.3
+  LIBWEBP: v1.6.0-aistudio2api.1
+  ZIG: 0.16.0
+
+jobs:
+  waasolver:
+    if: github.repository == 'amirwolf5122/Manga-AutoTranslate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-amd64, goos: linux, goarch: amd64 }
+          - { target: linux-arm64, goos: linux, goarch: arm64 }
+          - { target: windows-amd64, goos: windows, goarch: amd64 }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone upstream and apply waasolver
+        run: |
+          git clone --quiet --depth 1 https://github.com/Mag1cFall/AIStudio2API upstream
+          cp waasolver/src/waasolver.go upstream/internal/aistudio/waasolver.go
+          mkdir -p upstream/cmd/waasolver
+          cp waasolver/src/waasolver-main.go upstream/cmd/waasolver/main.go
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache: false
+
+      - name: Install toolchain and static libraries
+        run: |
+          set -e
+          TC="$RUNNER_TEMP/tc"
+          mkdir -p "$TC/sm" "$TC/webp"
+          curl -fsSL "https://ziglang.org/download/${ZIG}/zig-$(uname -m)-linux-${ZIG}.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP"/zig-* "$TC/zig"
+          if [ "${{ matrix.target }}" = "windows-amd64" ]; then
+            curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/20261020/llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+            mv "$RUNNER_TEMP"/llvm-mingw-* "$TC/llvm-mingw"
+          fi
+          curl -fsSL "https://github.com/Mag1cFall/firefox/releases/download/${SPIDERMONKEY}/spidermonkey-${SPIDERMONKEY}-${{ matrix.target }}.tar.gz" | tar -xz -C "$TC/sm"
+          if [ "${{ matrix.target }}" = "windows-amd64" ]; then
+            curl -fsSL "https://github.com/Mag1cFall/libwebp/releases/download/${LIBWEBP}/libwebp-${LIBWEBP}-windows-amd64.tar.gz" | tar -xz -C "$TC/webp"
+          else
+            curl -fsSL "https://github.com/Mag1cFall/libwebp/releases/download/${LIBWEBP}/libwebp-${LIBWEBP}-${{ matrix.target }}.tar.gz" | tar -xz -C "$TC/webp"
+          fi
+
+      - name: Build
+        working-directory: upstream
+        run: |
+          set -e
+          TC="$RUNNER_TEMP/tc"
+          export CGO_ENABLED=1 GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }}
+          OUT="waasolver-${{ matrix.target }}"
+          case "${{ matrix.target }}" in
+            linux-amd64)
+              export CGO_CPPFLAGS="-I$TC/sm/include -I$TC/webp/include" CGO_LDFLAGS="-L$TC/sm/lib -L$TC/webp/lib"
+              export CC="$TC/zig/zig cc -target x86_64-linux-musl" CXX="$TC/zig/zig c++ -target x86_64-linux-musl"
+              go build -trimpath -ldflags="-s -w -linkmode external -extldflags '-static -Wl,--gc-sections'" -o "$OUT" ./cmd/waasolver ;;
+            linux-arm64)
+              export CGO_CPPFLAGS="-I$TC/sm/include -I$TC/webp/include" CGO_LDFLAGS="-L$TC/sm/lib -L$TC/webp/lib"
+              export CC="$TC/zig/zig cc -target aarch64-linux-musl" CXX="$TC/zig/zig c++ -target aarch64-linux-musl"
+              go build -trimpath -ldflags="-s -w -linkmode external -extldflags '-static -Wl,--gc-sections'" -o "$OUT" ./cmd/waasolver ;;
+            windows-amd64)
+              export CGO_CPPFLAGS="-I$TC/sm/include -I$TC/webp/include" CGO_LDFLAGS="-L$TC/sm/lib -L$TC/webp/lib"
+              export CC=$TC/llvm-mingw/bin/x86_64-w64-mingw32-clang CXX=$TC/llvm-mingw/bin/x86_64-w64-mingw32-clang++
+              go build -trimpath -ldflags="-s -w -extldflags '-Wl,--gc-sections -Wl,--icf=safe'" -o "$OUT.exe" ./cmd/waasolver
+              OUT="$OUT.exe" ;;
+          esac
+          ls -la "$OUT"
+
+      - name: Compress (UPX)
+        working-directory: upstream
+        run: |
+          set -e
+          curl -fsSL "https://github.com/upx/upx/releases/download/v5.0.2/upx-5.0.2-amd64_linux.tar.xz" | tar -xJ -C "$RUNNER_TEMP"
+          UPX="$RUNNER_TEMP/upx-5.0.2-amd64_linux/upx"
+          f=$(ls waasolver-${{ matrix.target }}* | head -1)
+          if "$UPX" --best -q "$f" && "$UPX" -t "$f"; then
+            echo "UPX ok"
+          else
+            echo "UPX failed — keeping uncompressed binary"
+          fi
+          ls -la waasolver-${{ matrix.target }}*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: waasolver-${{ matrix.target }}
+          path: upstream/waasolver-${{ matrix.target }}*
+
+  waasolver-publish:
+    if: github.repository == 'amirwolf5122/Manga-AutoTranslate'
+    needs: waasolver
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Pack cookie extension
+        run: |
+          cd waasolver
+          zip -r -q "../dist/aistudio-cookie-extension.zip" extension
+          cd ..
+          ls -la dist/
+      - name: Upload waasolver + extension to release models (512k)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          REL="repos/amirwolf5122/Manga-AutoTranslate/releases/tags/models"
+          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            aid=$(gh api "$REL" --jq ".assets[] | select(.name == \"$name\") | .id" 2>/dev/null || true)
+            [ -z "$aid" ] || gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
+          done
+          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip --repo amirwolf5122/Manga-AutoTranslate --clobber
+      - name: Upload waasolver + extension to release models (5122)
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PAT_5122 }}
+        run: |
+          set -e
+          REL="repos/amirwolf5122/Manga-AutoTranslate/releases/tags/models"
+          for f in dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip; do
+            [ -f "$f" ] || continue
+            name=$(basename "$f")
+            aid=$(gh api "$REL" --jq ".assets[] | select(.name == \"$name\") | .id" 2>/dev/null || true)
+            [ -z "$aid" ] || gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
+          done
+          gh release upload models dist/waasolver-linux-amd64 dist/waasolver-linux-arm64 dist/waasolver-windows-amd64.exe dist/aistudio-cookie-extension.zip --repo amirwolf5122/Manga-AutoTranslate --clobber
+
+  build:
+    if: github.repository == 'amirwolf5122/Manga-AutoTranslate'
+    needs: waasolver-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Python 3.10 (Chaquopy buildPython)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Fetch vendored Python packages
+        run: |
+          python3 android/scripts/fetch_vendor.py --check || \
+            python3 android/scripts/fetch_vendor.py
+
+      - name: Bundle waasolver binary (AI Studio on Android — arm64)
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          curl -fL --retry 3 --max-time 600 \
+            -o android/app/src/main/jniLibs/arm64-v8a/libwaasolver.so \
+            "https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/waasolver-linux-arm64"
+          test $(stat -c%s android/app/src/main/jniLibs/arm64-v8a/libwaasolver.so) -gt 2000000
+          chmod +x android/app/src/main/jniLibs/arm64-v8a/libwaasolver.so
+          ls -la android/app/src/main/jniLibs/arm64-v8a/
+
+      - name: Sync engine sources into APK
+        run: python3 android/scripts/sync_sources.py
+
+      - name: Fetch RapidOCR models (PP-OCRv6 — det small + rec MEDIUM)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.bundle_ocr_models }}
+        run: |
+          base="https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2"
+          rel="https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models"
+          A=android/app/src/main/assets/models
+          mkdir -p $A/det $A/cls $A/rec $A/rec_ko
+          curl -fL --retry 3 --max-time 600 -o $A/det/inference.onnx \
+            "$base/onnx/PP-OCRv6/det/PP-OCRv6_det_small.onnx"
+          curl -fL --retry 3 --max-time 900 -o $A/rec/inference.onnx \
+            "$rel/PP-OCRv6_medium_rec_onnx.onnx"
+          curl -fL --retry 3 --max-time 300 -o $A/rec/dict.txt \
+            "$rel/ppocrv6_chars.txt"
+          curl -fL --retry 3 --max-time 600 -o $A/cls/inference.onnx \
+            "$base/onnx/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
+          curl -fL --retry 3 --max-time 600 -o $A/rec_ko/inference.onnx \
+            "$base/onnx/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx"
+          curl -fL --retry 3 --max-time 600 -o $A/rec_ko/dict.txt \
+            "$base/paddle/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile/ppocrv5_korean_dict.txt"
+          ls -la $A/det $A/cls $A/rec $A/rec_ko
+          test $(stat -c%s $A/det/inference.onnx) -gt 8000000
+          test $(stat -c%s $A/cls/inference.onnx) -gt 300000
+          test $(stat -c%s $A/rec/inference.onnx) -gt 60000000
+          test $(stat -c%s $A/rec/dict.txt) -gt 60000
+          test $(stat -c%s $A/rec_ko/inference.onnx) -gt 12000000
+
+      - name: Version consistency gate (VERSION vs gradle vs APP_VER)
+        run: |
+          VV=$(sed -n 's/^versionName=//p' VERSION | tr -d '[:space:]')
+          VC=$(sed -n 's/^versionCode=//p' VERSION | tr -d '[:space:]')
+          GV=$(grep -oP 'versionName = "\K[^"]+' android/app/build.gradle.kts | head -1)
+          GC=$(grep -oP 'versionCode = \K[0-9]+' android/app/build.gradle.kts | head -1)
+          AV=$(grep -oP '^APP_VER = "\K[^"]+' manga_sections/00_base.py | head -1)
+          echo "VERSION=$VC/$VV | gradle=$GC/$GV | APP_VER=$AV"
+          if [ "$VV" != "$GV" ] || [ "$VC" != "$GC" ] || [ "$VV" != "$AV" ]; then
+            echo "::error::VERSION($VC/$VV) != gradle($GC/$GV) یا APP_VER($AV) — فایل VERSION را هم بامپ کن"
+            exit 1
+          fi
+
+      - name: Inject version from VERSION
+        run: |
+          VC=$(sed -n 's/^versionCode=//p' VERSION | tr -d '[:space:]')
+          VN=$(sed -n 's/^versionName=//p' VERSION | tr -d '[:space:]')
+          echo "versionCode=$VC versionName=$VN"
+          sed -i -E "s/versionCode = .*/versionCode = $VC/; s/versionName = .*/versionName = \"$VN\"/" \
+            android/app/build.gradle.kts
+          sed -n '12,18p' android/app/build.gradle.kts
+
+      - name: Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build arm64 APK
+        working-directory: android
+        run: |
+          gradle :app:assembleRelease -PappAbis="arm64-v8a" \
+            -PchaquopyBuildPython="$(command -v python3)"
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk ../dist/MangaTranslator-arm64.apk
+
+      - name: Build armv7a APK
+        working-directory: android
+        run: |
+          gradle :app:assembleRelease -PappAbis="armeabi-v7a" \
+            -PchaquopyBuildPython="$(command -v python3)"
+          cp app/build/outputs/apk/release/app-release.apk ../dist/MangaTranslator-armv7a.apk
+
+      - name: Build universal APK
+        working-directory: android
+        run: |
+          gradle :app:assembleRelease -PappAbis="arm64-v8a,armeabi-v7a" \
+            -PchaquopyBuildPython="$(command -v python3)"
+          cp app/build/outputs/apk/release/app-release.apk ../dist/MangaTranslator-universal.apk
+
+      - name: Package Chrome extension
+        run: |
+          mkdir -p dist /tmp/extpkg/manga-autoextract
+          cp -r extract/* /tmp/extpkg/manga-autoextract/
+          rm -f /tmp/extpkg/manga-autoextract/manga-autoextract.zip
+          cd /tmp/extpkg
+          zip -r -q "$GITHUB_WORKSPACE/dist/manga-autoextract.zip" manga-autoextract
+
+      - name: Build PC launcher (exe) + Linux sh
+        run: |
+          set -e
+          sudo apt-get install -y -q gcc-mingw-w64-x86-64 >/dev/null
+          python3 -c "import base64; src=open('pc/launcher.ps1',encoding='utf-8-sig').read(); open('pc/launcher_b64.h','w').write('static const char PS_B64[] = \"%s\";\n' % base64.b64encode(src.encode('utf-16-le')).decode())"
+          x86_64-w64-mingw32-gcc -Os -s -o dist/MangaTranslator-PC.exe pc/launcher.c -static
+          cp pc/MangaTranslator-Linux.sh dist/MangaTranslator-Linux.sh
+          chmod +x dist/MangaTranslator-Linux.sh
+
+      - name: Show sizes
+        run: ls -la dist/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: MangaTranslator-APKs
+          path: |
+            dist/*.apk
+            dist/manga-autoextract.zip
+          if-no-files-found: error
+
+      - name: Attach to release `app`
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app
+          name: app
+          overwrite_files: true
+          files: |
+            dist/MangaTranslator-arm64.apk
+            dist/MangaTranslator-armv7a.apk
+            dist/MangaTranslator-universal.apk
+            dist/MangaTranslator-PC.exe
+            dist/MangaTranslator-Linux.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Remove extension ZIP from release `app`
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/app" \
+            --jq ".assets[] | select(.name == \"manga-autoextract.zip\") | .id" || true)
+          if [ -n "$aid" ]; then
+            gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
+          fi
+
+      - name: Attach extension ZIP to release `models`
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/models" \
+            --jq ".assets[] | select(.name == \"manga-autoextract.zip\") | .id" || true)
+          if [ -n "$aid" ]; then
+            gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
+          fi
+          gh release upload models dist/manga-autoextract.zip \
+            --repo amirwolf5122/Manga-AutoTranslate --clobber
+
+      - name: Attach to amirwolf5122 release `app`
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PAT_5122 }}
+        run: |
+          set -e
+          for f in dist/MangaTranslator-arm64.apk \
+                   dist/MangaTranslator-armv7a.apk \
+                   dist/MangaTranslator-universal.apk \
+                   dist/MangaTranslator-PC.exe \
+                   dist/MangaTranslator-Linux.sh \
+                   dist/manga-autoextract.zip; do
+            aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/app" \
+              --jq ".assets[] | select(.name == \"$(basename $f)\") | .id" || true)
+            if [ -n "$aid" ]; then
+              gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
+            fi
+          done
+          gh release upload app dist/MangaTranslator-*.apk dist/MangaTranslator-PC.exe dist/MangaTranslator-Linux.sh \
+            --repo amirwolf5122/Manga-AutoTranslate --clobber
+
+      - name: Attach extension ZIP to amirwolf5122 release `models`
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.PAT_5122 }}
+        run: |
+          set -e
+          aid=$(gh api "repos/amirwolf5122/Manga-AutoTranslate/releases/tags/models" \
+            --jq ".assets[] | select(.name == \"manga-autoextract.zip\") | .id" || true)
+          if [ -n "$aid" ]; then
+            gh api -X DELETE "repos/amirwolf5122/Manga-AutoTranslate/releases/assets/$aid" || true
+          fi
+          gh release upload models dist/manga-autoextract.zip \
+            --repo amirwolf5122/Manga-AutoTranslate --clobber

@@ -1,0 +1,4 @@
+upstream: https://github.com/Mag1cFall/AIStudio2API (latest main)
+spidermonkey: v158.0.1-aistudio2api.2 (Mag1cFall/firefox)
+libwebp: v1.6.0-aistudio2api.1 (Mag1cFall/libwebp)
+targets: linux-amd64, linux-arm64, windows-amd64

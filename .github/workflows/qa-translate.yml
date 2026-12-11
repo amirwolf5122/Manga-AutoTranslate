@@ -1,0 +1,108 @@
+name: QA Translate (one-request stream)
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Chapter URLs (space/comma separated; URL|lang for OCR lang)"
+        required: false
+        default: >-
+          https://www.mgeko.cc/reader/en/mf9d-the-crazy-son-in-law-of-the-grand-duke-of-the-north-chapter-15-eng-li/|en
+          https://asurascans.com/comics/the-newbie-civil-servant-hunts-villains-before-going-home-c3ec229b/chapter/14|en
+      models:
+        description: "Gemini models to test (comma separated)"
+        required: false
+        default: "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-4-hydrogen"
+      max_tokens:
+        description: "Max output tokens (auto or a fixed number like 8192)"
+        required: false
+        default: "8192"
+      pages:
+        description: "Max pages per URL (0 = full chapter)"
+        required: false
+        default: "0"
+      judge:
+        description: "Enable model style judge (0/1)"
+        required: false
+        default: "0"
+      prompt_modes:
+        description: "Prompt modes to test (professional lite | both = 'professional lite')"
+        required: false
+        default: "professional"
+
+permissions:
+  contents: read
+
+jobs:
+  translate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      QA_PROVIDER: gemini
+      QA_KEY: ${{ secrets.QA_GEMINI_KEYS }}
+      QA_BASE: ""
+      QA_URLS: ${{ inputs.urls }}
+      QA_PAGES: ${{ inputs.pages }}
+      QA_MAX_TOKENS: ${{ inputs.max_tokens }}
+      QA_EXPECT_REQUESTS: "1"
+      QA_JUDGE: ${{ inputs.judge }}
+      QA_PROMPT_MODES: ${{ inputs.prompt_modes }}
+      PYTHONUTF8: "1"
+      MANGA_STYLE_RETRY: "0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install system deps
+        run: sudo apt-get update -y && sudo apt-get install -y libgl1 libglib2.0-0 libsm6 libxext6
+      - name: Install python deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install rapidocr onnxruntime opencv-python-headless numpy pillow requests google-genai
+      - name: Download font
+        run: |
+          mkdir -p fonts
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf" -o fonts/Vazirmatn-Bold.ttf
+      - name: Run QA (one streaming request per chapter)
+        run: |
+          set +e
+          set -o pipefail
+          IFS=',' read -ra MODELS <<< "${{ inputs.models }}"
+          echo "models: ${MODELS[*]}"
+          echo "urls: ${{ inputs.urls }}"
+          FAILED=0
+          for m in "${MODELS[@]}"; do
+            m="$(echo "$m" | xargs)"
+            [ -z "$m" ] && continue
+            echo ""
+            echo "============================================================"
+            echo "=== MODEL: $m | max_tokens=${{ inputs.max_tokens }} ==="
+            echo "============================================================"
+            QA_OUT_DIR="/tmp/qa_out/$m" QA_MODEL="$m" \
+              timeout 20m python -X utf8 -u scripts/qa_translate_gh.py \
+              2>&1 | tee "qa_${m}.log"
+            rc=${PIPESTATUS[0]}
+            cp -f /tmp/qa.json "qa_${m}.json" 2>/dev/null || true
+            echo "[workflow] model=$m rc=$rc"
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::QA failed for model $m (rc=$rc) — continuing with next model"
+              FAILED=1
+            fi
+          done
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::one or more models failed the one-request stream QA"
+            exit 1
+          fi
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-gemini
+          path: |
+            qa_*.log
+            qa_*.json
+            /tmp/qa.json
+            /tmp/qa_out
+          if-no-files-found: warn
+          retention-days: 7

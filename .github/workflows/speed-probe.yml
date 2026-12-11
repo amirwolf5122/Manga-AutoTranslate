@@ -1,0 +1,249 @@
+name: Speed Probe (extraction timing)
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: "Chapter URL to benchmark"
+        required: false
+        default: "https://asurascans.com/comics/unrivaled-spear-demon-ce13e3a9/chapter/3"
+      old_ref:
+        description: "Baseline: old repo@commit (pre-slowdown)"
+        required: false
+        default: "amirwolf5122/Manga-AutoTranslate@9f591754363a349f13a360180ebd8b722df25d06"
+      new_ref:
+        description: "Candidate: repo@ref to compare"
+        required: false
+        default: "amirwolf5122/Manga-AutoTranslate@main"
+      pages:
+        description: "Max pages (0 = all)"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: "old"
+            spec: "amirwolf5122/Manga-AutoTranslate@9f591754363a349f13a360180ebd8b722df25d06"
+          - name: "new"
+            spec: "amirwolf5122/Manga-AutoTranslate@main"
+    name: "speed-${{ matrix.name }}"
+    env:
+      PROBE_URL: ${{ inputs.url }}
+      PROBE_PAGES: ${{ inputs.pages }}
+    steps:
+      - name: Parse spec
+        run: |
+          SPEC="${{ matrix.spec }}"
+          REPO="${SPEC%%@*}"
+          REF="${SPEC##*@}"
+          echo "REPO=$REPO" >> "$GITHUB_ENV"
+          echo "REF=$REF" >> "$GITHUB_ENV"
+          echo "SHORT=$(echo "$REF" | cut -c1-7)" >> "$GITHUB_ENV"
+
+      - name: Checkout ${{ matrix.name }} (${{ env.REF }})
+        run: |
+          rm -rf code
+          git clone -q "https://github.com/${REPO}.git" code
+          cd code
+          git checkout -q "$REF"
+          echo "COMMIT=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "APP_VER=$(grep -oE 'APP_VER = \"[^\"]+\"' manga_sections/00_base.py | cut -d'\"' -f2)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install system deps
+        run: sudo apt-get install -y libgl1 libglib2.0-0 libsm6 libxext6
+
+      - name: Install python deps
+        run: |
+          python -m pip install --upgrade pip -q
+          pip install -q rapidocr onnxruntime opencv-python-headless numpy pillow requests
+
+      - name: Download font
+        run: |
+          mkdir -p code/fonts
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf" -o code/fonts/Vazirmatn-Bold.ttf
+
+      - name: Write probe script
+        run: |
+          cat > /tmp/speed_probe.py <<'PYEOF'
+          import json, os, re, sys, time, glob
+
+          ROOT = os.path.abspath("code")
+          os.environ.setdefault("MANGA_FILES_DIR", ROOT)
+          os.chdir(ROOT)
+          sys.path.insert(0, ROOT)
+
+          URL = os.environ.get("PROBE_URL", "")
+          PAGES = int(os.environ.get("PROBE_PAGES", "0") or 0)
+          LOCAL_DIR = os.environ.get("PROBE_LOCAL_DIR", "")
+          OUT = "/tmp/probe_out"
+
+          import manga
+          from manga import MangaTranslator
+
+          SAVE_STATS = {"n": 0, "ms": 0.0, "bytes": 0}
+          _orig_write = MangaTranslator._write_image
+
+          import inspect as _insp
+          try:
+              _ow_has_final = "final" in _insp.signature(_orig_write).parameters
+          except Exception:
+              _ow_has_final = True
+          def _timed_write(self, image, path, *a, **kw):
+              t0 = time.perf_counter()
+              if _ow_has_final:
+                  _orig_write(self, image, path, *a, **kw)
+              else:
+                  kw.pop("final", None)
+                  _orig_write(self, image, path, *a, **kw)
+              dt = (time.perf_counter() - t0) * 1000.0
+              try:
+                  SAVE_STATS["n"] += 1
+                  SAVE_STATS["ms"] += dt
+                  SAVE_STATS["bytes"] += os.path.getsize(path)
+                  print(f"PROBE write{'(final)' if final else ''}: {os.path.basename(path)} {dt:.0f} ms ({os.path.getsize(path)//1024} KB)", flush=True)
+              except Exception:
+                  pass
+
+          MangaTranslator._write_image = _timed_write
+
+          EXT_STATS = {"n": 0, "ms": 0.0}
+          if hasattr(MangaTranslator, "extract_regions_phase"):
+              _orig_ext = MangaTranslator.extract_regions_phase
+              def _timed_ext(*a, **kw):
+                  t0 = time.perf_counter()
+                  r = _orig_ext(*a, **kw)
+                  EXT_STATS["ms"] += (time.perf_counter() - t0) * 1000.0
+                  EXT_STATS["n"] += 1
+                  return r
+              MangaTranslator.extract_regions_phase = _timed_ext
+
+          FIN_STATS = {"n": 0, "ms": 0.0, "guards": 0}
+          _orig_fin = MangaTranslator.finish_page_phase
+          def _timed_fin(*a, **kw):
+              t0 = time.perf_counter()
+              r = _orig_fin(*a, **kw)
+              FIN_STATS["ms"] += (time.perf_counter() - t0) * 1000.0
+              FIN_STATS["n"] += 1
+              return r
+          MangaTranslator.finish_page_phase = _timed_fin
+
+          from PIL import Image as _PILImg
+          _orig_save = _PILImg.Image.save
+          _save_calls = {"n": 0}
+          def _counting_save(self, *a, **kw):
+              _save_calls["n"] += 1
+              return _orig_save(self, *a, **kw)
+          _PILImg.Image.save = _counting_save
+
+          if PAGES > 0 and URL:
+              _orig_dl = MangaTranslator._download_images_from_url
+              def _capped_dl(url, dest_dir, *a, **kw):
+                  paths = _orig_dl(url, dest_dir, *a, **kw)
+                  if isinstance(paths, list) and len(paths) > PAGES:
+                      print(f"PROBE cap: {len(paths)} -> {PAGES}", flush=True)
+                      return paths[:PAGES]
+                  return paths
+              MangaTranslator._download_images_from_url = staticmethod(_capped_dl)
+
+          def main():
+              os.makedirs(OUT, exist_ok=True)
+              src = LOCAL_DIR if LOCAL_DIR else URL
+              out_pdf = os.path.join(OUT, "chapter.pdf")
+              tr = MangaTranslator(
+                  api_key=["dummy"], provider="gemini", ocr_langs=["en"],
+                  font_path=os.path.join(ROOT, "fonts", "Vazirmatn-Bold.ttf"),
+                  reading_order="rtl", gpu=False, fake_translate=True,
+                  clean_only=False, debug=False, max_workers=1,
+              )
+              print(f"PROBE start: {src}", flush=True)
+              t0 = time.time()
+              try:
+                  tr.run(src, out_pdf, resume=False)
+              except SystemExit:
+                  print("PROBE: SystemExit")
+              except Exception as e:
+                  print(f"PROBE error: {type(e).__name__}: {e}")
+              total = time.time() - t0
+              summary = {
+                  "variant": os.environ.get("PROBE_NAME", "?"),
+                  "commit": os.environ.get("COMMIT", "?"),
+                  "app_ver": getattr(manga, "APP_VER", "?"),
+                  "src": src[:80],
+                  "total_s": round(total, 1),
+                  "pages_written": SAVE_STATS["n"],
+                  "write_ms_total": round(SAVE_STATS["ms"]),
+                  "write_ms_per_page": round(SAVE_STATS["ms"] / max(1, SAVE_STATS["n"])),
+                  "out_mb": round(SAVE_STATS["bytes"] / 1048576, 2),
+                  "extract_calls": EXT_STATS["n"],
+                  "extract_ms_total": round(EXT_STATS["ms"]),
+                  "extract_ms_per_call": round(EXT_STATS["ms"] / max(1, EXT_STATS["n"])),
+                  "finish_calls": FIN_STATS["n"],
+                  "finish_ms_total": round(FIN_STATS["ms"]),
+                  "finish_ms_per_call": round(FIN_STATS["ms"] / max(1, FIN_STATS["n"])),
+                  "pil_save_calls": _save_calls["n"],
+                  "clean_method": getattr(tr, "clean_method", "") or "auto",
+                  "use_lama": bool(getattr(tr, "use_lama", False)),
+              }
+              print("PROBE_SUMMARY " + json.dumps(summary, ensure_ascii=False))
+              with open("/tmp/probe_summary.json", "w") as f:
+                  json.dump(summary, f, ensure_ascii=False, indent=1)
+
+          main()
+          PYEOF
+
+      - name: Try URL download (precheck)
+        id: urlcheck
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
+            -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36" \
+            "$PROBE_URL" || true)
+          echo "code=$code"
+          if [ "$code" = "200" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Fallback local images (if URL blocked)
+        if: steps.urlcheck.outputs.ok != 'true'
+        run: |
+          mkdir -p /tmp/probe_local
+          cd /tmp/probe_local
+          i=1
+          for ex in 01.jpg app.jpg before.jpg; do
+            curl -fsSL "https://raw.githubusercontent.com/${REPO}/${REF}/examples/$ex" -o "page_$(printf %02d $i).jpg" || true
+            i=$((i+1))
+          done
+          ls -la
+          echo "PROBE_LOCAL_DIR=/tmp/probe_local" >> "$GITHUB_ENV"
+
+      - name: Run probe
+        env:
+          PROBE_NAME: ${{ matrix.name }}
+          PYTHONUTF8: "1"
+        run: |
+          python -X utf8 -u /tmp/speed_probe.py 2>&1 | tee /tmp/probe_${{ matrix.name }}.log | grep -E "PROBE|TIME\]|روش پاکسازی|استخراجِ|کارگر" | tail -80 || true
+
+      - name: Upload log + summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.name }}-${{ env.COMMIT }}
+          path: |
+            /tmp/probe_${{ matrix.name }}.log
+            /tmp/probe_summary.json
+          if-no-files-found: warn
+          retention-days: 7
