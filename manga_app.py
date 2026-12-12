@@ -13,11 +13,11 @@ from datetime import datetime
 from typing import Optional
 
 APP_NAME = "مانگا مترجم"
-APP_VER = "1.14.555"
+APP_VER = "1.14.566"
 
 # هم‌خوانِ ۲.۵بعدی (سبکِ Live2D) — مدلِ ساخته‌شده با کد (Canvas + فیزیکِ فنری)، جایگزینِ نکو-گِرلِ SVGِ قبلی.
 # یک منبع برای هر دو نمایشگرِ وب (زنده + مستقل)؛ نسخهٔ اندروید در android/app/src/main/assets/reader.html.
-_NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرکت، پس‌لرزش و وزنِ بدن — هم‌خوانِ Live2D-سبک با همان طراحیِ مرجع (شیتِ «LIVE2D MODEL DESIGN»).
+_NEKO2D_JS = r"""/* Neko2D v16 — خوراکی، پروانه، برف و گلبرگ، سطح علاقه، پیژامهٔ شب — هم‌خوانِ Live2D-سبک با همان طراحیِ مرجع (شیتِ «LIVE2D MODEL DESIGN»).
    روش: خودِ تصویرِ کاراکتر روی یک مشِ ۲۸×۵۶ (WebGL) سوار شده و با «دفورمرها» مثلِ Live2D تغییرشکل می‌دهد:
    چرخشِ سه‌بعدیِ سر (پارالاکس)، پلک‌زدنِ واقعی، دهانِ متحرک، نفس، تابِ مو/دُم/گوش با فیزیکِ فنری.
    استفاده:  Neko2D.init({ scroller: el|null, page: function(){ return [cur, total]; }, ut: UT })
@@ -55,6 +55,14 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
     scratch: ['هومم… این کلمه یعنی چی؟', 'یه لحظه فکر کنم…'],
     nekopaw: ['بیا اینجا~ شانس میارم!', 'میو میو، بیا بیا~'],
     love: ['دوستت دارم خواننده‌جان! 💗', 'یه قلب گنده برات!'],
+    yarn: ['کاموااا! مال منه!', 'بیا اینجا توپ کوچولو!', 'می‌گیرمت! میو!'],
+    catch: ['گرفتمش! 🧶', 'پنجهٔ من سریع‌تره!', 'دوباره بندازش!'],
+    back: ['چی شد؟ چیزی جا موند؟', 'برگشتی عقب؟ بذار منم ببینم!', 'این صفحه رو دوباره می‌خونی؟'],
+    brk: ['۲۰ دقیقه شد! چشمات خسته نشد؟', 'یه استراحت کوچیک، بعد ادامه می‌دیم~', 'پلک بزن، آب بخور، من اینجام!'],
+    outfit: ['لباسم رو عوض کردم! چطوره؟', 'یه استایل تازه~', 'این یکی بهم میاد؟', 'امروز این مدلی‌ام!'],
+    book: ['یکی بود یکی نبود، یه گربهٔ کوچولو بود…', 'وای این قسمت هیجان‌انگیزه!', 'قهرمان داستان داره می‌ره جنگل…', 'هوم، این کلمه یعنی چی؟', 'فقط یه صفحهٔ دیگه، قول می‌دم!', 'آخ جون، دوستش رو پیدا کرد!'],
+    snack: ['ممنون! خوشمزه‌ست~', 'نام نام نام…', 'این بهترینه!', 'یه گاز دیگه؟'],
+    mile: ['ربعش رو خوندی! آفرین~', 'نصفش رفت! ادامه بده', 'سه‌ربعش تموم شد، نزدیکی!', 'تمومش کردی! قهرمانی! 🎉'],
     jump: ['هوپ!', 'ببین چقدر می‌پرم!'],
     spin: ['چرخ چرخ عباسی~', 'ویییی!'],
     walk: ['یه کم قدم بزنم…', 'تاپ تاپ تاپ~'],
@@ -123,6 +131,9 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
     '#nk2d-back.show{display:flex}';
 
   CSS += '#nk2d .nk-fx{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}';
+  CSS += '#nk-yarn{position:fixed;z-index:58;width:46px;height:46px;border-radius:50%;cursor:grab;touch-action:none;display:none;box-shadow:0 6px 14px rgba(0,0,0,.35),inset -6px -8px 14px rgba(0,0,0,.25);background:repeating-conic-gradient(from 20deg,#ff8fb3 0 14deg,#ff6f9c 14deg 28deg,#ffb3c9 28deg 42deg)}' +
+    '#nk-yarn:after{content:"";position:absolute;inset:5px;border-radius:50%;background:repeating-radial-gradient(circle at 35% 35%,transparent 0 5px,rgba(160,30,80,.35) 5px 7px)}' +
+    '#nk-yarn.on{display:block}#nk-yarn:active{cursor:grabbing}';
 
   var api = { init: init };
   window.Neko2D = api;
@@ -148,6 +159,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
     document.body.appendChild(root);
     var menu = document.createElement('div'); menu.id = 'nk2d-menu'; document.body.appendChild(menu);
     var backBtn = document.createElement('div'); backBtn.id = 'nk2d-back'; backBtn.textContent = '🐾'; document.body.appendChild(backBtn);
+    var yarnEl = document.createElement('div'); yarnEl.id = 'nk-yarn'; yarnEl.title = 'کاموا — بکش و پرتش کن!'; document.body.appendChild(yarnEl);
     var fx2 = fxc.getContext('2d');
 
     var SIZES = [0.8, 1, 1.3];
@@ -328,7 +340,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
     var VS = 'attribute vec2 aP;attribute vec2 aT;uniform vec2 uM;varying vec2 vT;void main(){vT=aT;gl_Position=vec4(aP.x/uM.x*2.0-1.0,1.0-aP.y/uM.y*2.0,0.0,1.0);}';
     var FS = [
       'precision mediump float;varying vec2 vT;uniform sampler2D uTex;uniform sampler2D uPat;uniform vec2 uSize;uniform vec4 uPR;',
-      'uniform vec4 uEL;uniform vec4 uER;uniform float uLidL;uniform float uLidR;uniform float uHapL;uniform float uHapR;uniform float uMouth;uniform float uMO;uniform float uBlush;uniform float uFace;uniform float uShade;',
+      'uniform vec4 uEL;uniform vec4 uER;uniform float uLidL;uniform float uLidR;uniform float uHapL;uniform float uHapR;uniform float uMouth;uniform float uMO;uniform float uBlush;uniform float uFace;uniform float uShade;uniform vec3 uTint;uniform vec3 uHair;uniform vec3 uSock;uniform vec3 uEye;',
       'vec4 pat(vec2 p){vec2 q=(p-uPR.xy)/(uPR.zw-uPR.xy);return texture2D(uPat,q);}',
       'float band(float d,float w){return 1.0-smoothstep(w*0.5,w*0.5+1.0,abs(d));}',
       'vec4 eye(vec4 col,vec2 p,vec4 E,float lid,float hap){vec2 q=(p-E.xy)/E.zw;if(abs(q.x)>1.2||abs(q.y)>1.25)return col;',
@@ -353,6 +365,12 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       ' if(uFace>0.5&&p.x>uPR.x&&p.x<uPR.z&&p.y>uPR.y&&p.y<uPR.w){col=eye(col,p,uEL,uLidL,uHapL);col=eye(col,p,uER,uLidR,uHapR);col=mouth(col,p);',
       '  vec2 b1=(p-vec2(192.0,186.0))/vec2(26.0,13.0);vec2 b2=(p-vec2(282.0,183.0))/vec2(25.0,12.0);',
       '  float bl=(exp(-dot(b1,b1)*1.6)+exp(-dot(b2,b2)*1.6))*uBlush*0.42;col.rgb=mix(col.rgb,vec3(1.0,0.48,0.58)*col.a,bl);}',
+      ' float lum=max(col.r,max(col.g,col.b));float sat=lum-min(col.r,min(col.g,col.b));',
+      ' if(p.y>245.0&&p.y<705.0&&lum>0.86*col.a&&sat<0.16*col.a)col.rgb*=uTint;',
+      ' bool hairZone=p.y<690.0&&(p.y<255.0||p.x<165.0||p.x>305.0||(p.x>145.0&&p.x<198.0)||(p.x>272.0&&p.x<330.0));',
+      ' if(hairZone&&lum>0.40*col.a&&lum<0.94*col.a&&sat<0.20*col.a)col.rgb*=uHair;',
+      ' if(p.y>748.0&&p.x>135.0&&p.x<335.0&&lum>0.42*col.a&&sat<0.20*col.a)col.rgb*=uSock;',
+      ' if(p.y>140.0&&p.y<190.0&&p.x>170.0&&p.x<300.0&&col.b>col.r+0.07*col.a&&col.b>=col.g)col.rgb*=uEye;',
       ' col*=1.0-smoothstep(935.0,962.0,p.y);col.rgb*=uShade;gl_FragColor=col;}'
     ].join('\n');
     function mkTex(img) {
@@ -374,7 +392,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
         if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error('link');
       } catch (e) { if (window.console) console.warn('Neko2D GL', e); gl = null; return false; }
       gl.useProgram(prog);
-      ['uM', 'uTex', 'uPat', 'uSize', 'uPR', 'uEL', 'uER', 'uLidL', 'uLidR', 'uHapL', 'uHapR', 'uMouth', 'uMO', 'uBlush', 'uFace', 'uShade'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
+      ['uM', 'uTex', 'uPat', 'uSize', 'uPR', 'uEL', 'uER', 'uLidL', 'uLidR', 'uHapL', 'uHapR', 'uMouth', 'uMO', 'uBlush', 'uFace', 'uShade', 'uTint', 'uHair', 'uSock', 'uEye'].forEach(function (n) { U[n] = gl.getUniformLocation(prog, n); });
       aPl = gl.getAttribLocation(prog, 'aP'); aTl = gl.getAttribLocation(prog, 'aT');
       gl.enableVertexAttribArray(aPl); gl.enableVertexAttribArray(aTl);
       [BODY, ARM_L, ARM_R].forEach(function (m) {
@@ -412,7 +430,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
         gl.uniform1f(U.uLidL, P.lidL); gl.uniform1f(U.uLidR, P.lidR); gl.uniform1f(U.uHapL, hapL); gl.uniform1f(U.uHapR, hapR);
         gl.uniform1f(U.uMouth, mouthMode); gl.uniform1f(U.uMO, P.mOpen); gl.uniform1f(U.uBlush, P.blush);
         gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.uniform1f(U.uShade, 0.8 + 0.2 * Math.abs(Math.cos(turnA))); // نیم‌رخ کمی تیره‌تر = حسِ حجم
+        gl.uniform1f(U.uShade, 0.8 + 0.2 * Math.abs(Math.cos(turnA))); gl.uniform3f(U.uTint, outfit.tint[0], outfit.tint[1], outfit.tint[2]); gl.uniform3f(U.uHair, outfit.hair[0], outfit.hair[1], outfit.hair[2]); gl.uniform3f(U.uSock, outfit.sock[0], outfit.sock[1], outfit.sock[2]); gl.uniform3f(U.uEye, outfit.eye[0], outfit.eye[1], outfit.eye[2]); // نیم‌رخ کمی تیره‌تر = حسِ حجم
         gl.activeTexture(gl.TEXTURE0);
         if (showBack) { gl.uniform1f(U.uFace, 0); gl.bindTexture(gl.TEXTURE_2D, texBack); drawMesh(BODY); }
         else { gl.uniform1f(U.uFace, 1); gl.bindTexture(gl.TEXTURE_2D, texBase); drawMesh(BODY);
@@ -444,7 +462,10 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, fxc.width, fxc.height); c.setTransform(sc, 0, 0, sc, 0, 0);
       var shS = clamp(1 + P.hop / 280, 0.5, 1); c.save(); c.globalAlpha = 0.20 * shS; c.fillStyle = '#101018';
       ell(c, MW / 2 + P.shift, OY + IMG_H + 9, 128 * shS * (0.35 + 0.65 * Math.abs(Math.cos(turnA))), 13 * shS); c.fill(); c.restore();
-      c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, fxc.width, fxc.height); c.setTransform(sc, 0, 0, sc, 0, 0);
+      drawAccessory(c);
+      if (bookOn) drawBook(c);
+      if (S === 'eat') drawSnack(c);
+      if (bfOn) drawButterfly(c);
       if (spiral) {
         var es = [EYE_L, EYE_R];
         for (var e = 0; e < 2; e++) {
@@ -467,6 +488,8 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
         else if (f.t === 'anger') { var pu = 1 + Math.sin(tm * 14) * 0.12; c.scale(pu * 2, pu * 2); c.strokeStyle = '#ff3d4e'; c.lineWidth = 3; c.lineCap = 'round'; c.beginPath(); c.moveTo(-7, -2); c.quadraticCurveTo(-2, -2, -2, -7); c.moveTo(2, -7); c.quadraticCurveTo(2, -2, 7, -2); c.moveTo(7, 2); c.quadraticCurveTo(2, 2, 2, 7); c.moveTo(-2, 7); c.quadraticCurveTo(-2, 2, -7, 2); c.stroke(); }
         else if (f.t === 'puff') { c.fillStyle = 'rgba(255,255,255,.9)'; ell(c, 0, 0, 6 * S * (0.6 + k), 5 * S * (0.6 + k)); c.fill(); }
         else if (f.t === 'conf') { c.fillStyle = f.c; c.fillRect(-6, -3, 12, 6); }
+        else if (f.t === 'flake') { c.fillStyle = 'rgba(255,255,255,.95)'; c.beginPath(); c.arc(0, 0, 3.2 * S, 0, 7); c.fill(); }
+        else if (f.t === 'petal') { c.fillStyle = 'rgba(255,183,213,.9)'; c.beginPath(); c.ellipse(0, 0, 6 * S, 3.6 * S, 0.6, 0, 7); c.fill(); }
         else if (f.t === 'starO') { var an = tm * 4 + f.s * 2.1, hp = headAnchor(0, -120); c.restore(); c.save(); c.globalAlpha = al; c.fillStyle = '#ffe066'; star4(c, hp[0] + Math.cos(an) * 90, hp[1] + Math.sin(an) * 20, 11); c.fill(); }
         c.restore();
       }
@@ -490,6 +513,8 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
         scrollV = scrollV * 0.6 + (Math.abs(dy) / dtt) * 0.4;
         if (!reduced) shoveAll(clamp(dy * 0.05, -8, 8) * (Math.random() < 0.5 ? -1 : 1), clamp(-dy * 0.08, -10, 10));
       }
+      if (inf.pct < lastPct - 0.06 && t > backCool && !away && !hideTill && state !== 'sleep') { backCool = t + 45000; setReact('look', 3400, 'back', 3000); }
+      lastPct = inf.pct;
       lastY = inf.y; lastScrollT = t; lastInput = t; pillT = t;
       if (react && IDLE_ACTS[react] && reactTill - t > 300) reactTill = t + 300;
       updatePill(inf);
@@ -498,7 +523,10 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
     function updatePill(inf) {
       inf = inf || info();
       var h = '<span>' + fa(Math.round(inf.pct * 100)) + '٪</span>';
-      var pg = pageInfo(); if (pg) h += ' · <span>' + fa(pg[0]) + ' از ' + fa(pg[1]) + '</span>';
+      var pg = pageInfo();
+      if (pg) { var pct = pg[0] / pg[1], mile = pct >= 0.99 ? 4 : pct >= 0.75 ? 3 : pct >= 0.5 ? 2 : pct >= 0.25 ? 1 : 0;
+        if (mile > lastMile && lastMile >= 0 && S !== 'sleep') { say(L('mile')[mile - 1], 3600); if (mile === 4) confetti(22); }
+        if (pct < 0.1) lastMile = 0; else lastMile = Math.max(lastMile, mile); } if (pg) h += ' · <span>' + fa(pg[0]) + ' از ' + fa(pg[1]) + '</span>';
       pill.innerHTML = h;
     }
 
@@ -523,10 +551,14 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
     /* ---------- ماشینِ حالت ---------- */
     var state = 'idle', react = '', reactTill = 0, forced = '', forcedTill = 0, curS = 'idle';
     var away = 0, peekTill = 0, hideTill = 0, hideSide = 1;
-    var pats = [], taps = [], angerN = 0, nextIdleAct = now() + rnd(14000, 22000), nextChat = now() + rnd(40000, 60000);
+    var pats = [], taps = [], angerN = 0, nextIdleAct = now() + rnd(6000, 10000), nextReadAct = now() + rnd(16000, 26000), nextChat = now() + rnd(40000, 60000);
     var nextBlink = now() + 2000, blinkT = -9999, nextGlance = now() + 5000, glanceTill = 0, nextTwitch = now() + 4000;
     var ptr = { x: -1, y: -1, t: 0 }, stareT = 0, lastPg = -1, mile = 0, endT = 0, sadSaid = false, stressSaid = false;
     var pawSide = 1, held = false, flying = false, vel = { x: 0, y: 0 }, impactV = 0;
+    var yarnOn = false, yarn = { x: 200, y: 200, vx: 0, vy: 0, rot: 0, drag: false, held: false, lx: 0, ly: 0, lt: 0 }, yarnDir = 1, yarnSwipeT = 0, yarnCatchT = 0, yarnHoldTill = 0, yarnCatchCool = 0, yarnCatches = 0, yarnMaxCatch = 3;
+    var sessionT0 = now(), nextBreak = now() + 20 * 60000, backCool = 0, lastPct = 0;
+    var bookOn = false, bookPageT = 0, bookSayT = 0;
+    var snackKind = '🐟', snackI = 0, bfOn = false, bfTill = 0, bfSeed = 0, lastMile = 0, ambT = 0;
     var IDLE_ACTS = { sing: 1, dance: 1, look: 1, wave: 1, yawn: 1, sway: 1, nod: 1, stretch: 1, box: 1, scratch: 1, nekopaw: 1, love: 1, walk: 1, jump: 1, spin: 1 };
 
     function setReact(r, ms, sayKey, sayMs) { if (react !== r) reactT0 = now(); react = r; reactTill = now() + ms; if (sayKey) sayK(sayKey, sayMs || Math.min(ms + 600, 4200)); }
@@ -570,7 +602,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
     function patOnce() {
       var t = now();
       pats.push(t); pats = pats.filter(function (x) { return t - x < 9000; });
-      aff = Math.min(999, aff + 1); LSset('nk2dAff', aff);
+      aff = Math.min(999, aff + 1); LSset('nk2dAff', aff); checkAffLevel();
       addFxH('heart', rnd(-80, 80), -110, { vy: -60, vx: rnd(-20, 20), max: 1.5, s: rnd(0.9, 1.3) });
       spEarL.v -= 0.3; spEarR.v -= 0.3;
       if (pats.length >= 12) { pats = []; goHide(); return; }
@@ -622,6 +654,270 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       setReact('happy', 2200, key || 'back');
       if (key === 'found') for (var i = 0; i < 5; i++) addFx('spark', rnd(80, 480), rnd(60, 300), { max: 1, vy: -20 });
     }
+    var OUTFITS = [
+      { name: 'سفید کلاسیک', tint: [1, 1, 1], acc: 'none', hair: [1, 1, 1], sock: [1, 1, 1], eye: [1, 1, 1], aura: 'rgba(180,200,255,.45)' },
+      { name: 'صورتی و پاپیون', tint: [1, 0.78, 0.86], acc: 'bow', hair: [1.28, 0.7, 0.94], sock: [1, 0.72, 0.88], eye: [1.3, 0.55, 0.9], aura: 'rgba(255,130,180,.55)' },
+      { name: 'آبی و کلاه', tint: [0.72, 0.84, 1], acc: 'cap', hair: [0.62, 0.85, 1.3], sock: [0.7, 0.85, 1.15], eye: [0.7, 0.9, 1.3], aura: 'rgba(110,170,255,.55)' },
+      { name: 'یاسی و گل', tint: [0.86, 0.78, 1], acc: 'flower', hair: [1.08, 0.72, 1.32], sock: [0.88, 0.76, 1.1], eye: [1.15, 0.6, 1.3], aura: 'rgba(190,140,255,.55)' },
+      { name: 'نعنایی و هدفون', tint: [0.74, 0.97, 0.86], acc: 'phones', hair: [0.66, 1.22, 0.94], sock: [0.72, 1.05, 0.88], eye: [0.55, 1.25, 0.85], aura: 'rgba(110,255,190,.5)' },
+      { name: 'زرد و عینک آفتابی', tint: [1, 0.92, 0.66], acc: 'shades', hair: [1.34, 1.06, 0.52], sock: [1.1, 0.95, 0.62], eye: [1.25, 0.95, 0.45], aura: 'rgba(255,215,110,.55)' },
+      { name: 'کرم و شال', tint: [1, 0.88, 0.76], acc: 'scarf', hair: [1.18, 0.78, 0.5], sock: [1.05, 0.8, 0.68], eye: [1.2, 0.75, 0.5], aura: 'rgba(255,170,120,.5)' },
+      { name: 'بنفش و کلاه جادوگر', tint: [0.8, 0.7, 0.98], acc: 'witch', hair: [0.72, 0.56, 1.24], sock: [0.68, 0.58, 0.95], eye: [0.85, 0.5, 1.3], aura: 'rgba(160,110,255,.6)' },
+      { name: 'آسمانی و بره', tint: [0.78, 0.9, 1], acc: 'beret', hair: [0.74, 0.92, 1.22], sock: [0.8, 0.92, 1.1], eye: [0.65, 0.85, 1.3], aura: 'rgba(140,200,255,.55)' },
+      { name: 'قرمز و عینک', tint: [1.05, 0.52, 0.52], acc: 'glasses', hair: [1.38, 0.42, 0.42], sock: [1.1, 0.55, 0.55], eye: [1.35, 0.45, 0.45], aura: 'rgba(255,90,90,.55)' },
+      { name: 'هلویی و تاج', tint: [1, 0.84, 0.72], acc: 'crown', hair: [1.3, 0.84, 0.66], sock: [1.08, 0.82, 0.72], eye: [1.3, 0.7, 0.6], aura: 'rgba(255,180,130,.55)' },
+      { name: 'پیژامهٔ شب', tint: [0.72, 0.76, 1.05], acc: 'nightcap', hair: [0.8, 0.85, 1.15], sock: [0.78, 0.82, 1.05], eye: [0.8, 0.85, 1.2], aura: 'rgba(140,160,255,.5)' }
+    ];
+    var outfitI = LSget('nk2dOutfit', 0) | 0; if (!(outfitI >= 0 && outfitI < OUTFITS.length)) outfitI = 0;
+    var outfit = OUTFITS[outfitI];
+    cv.style.filter = 'drop-shadow(0 4px 14px ' + outfit.aura + ')';
+    var nextOutfit = Math.max(now() + 30000, (LSget('nk2dOutfitT', 0) | 0) + 4 * 60000);
+    function setOutfit(i, announce) {
+      outfitI = i; outfit = OUTFITS[i]; cv.style.filter = 'drop-shadow(0 4px 14px ' + outfit.aura + ')';
+      LSset('nk2dOutfit', i); LSset('nk2dOutfitT', now());
+      nextOutfit = now() + 4 * 60000;
+      if (announce) { say(pick(L('outfit')) + ' (' + outfit.name + ')', 3200); setReact('happy', 2000); for (var k = 0; k < 6; k++) addFx('spark', rnd(150, 480), rnd(60, 420), { max: 1, s: 0.9 }); }
+    }
+    function changeOutfit() {
+      var hr = new Date().getHours(), night = hr >= 23 || hr < 6, pj = OUTFITS.length - 1;
+      if (night) { if (outfitI !== pj) { setOutfit(pj, true); say('شبه، پیژامه‌م رو پوشیدم… 🌙', 3200); } else nextOutfit = now() + 4 * 60000; return; }
+      var n; do { n = Math.floor(Math.random() * pj); } while (n === outfitI); setOutfit(n, true);
+    }
+    function drawAccessory(c) {
+      var acc = outfit.acc; if (acc === 'none') return;
+      if (showBack && (acc === 'shades' || acc === 'glasses' || acc === 'bow' || acc === 'flower')) return;
+      var hp = headAnchor(0, -108), np = headAnchor(0, 92);
+      c.save(); c.translate(hp[0], hp[1]); c.scale(flip * Math.max(0.25, Math.abs(Math.cos(turnA))), 1); c.rotate(P.az);
+      c.lineJoin = 'round';
+      if (acc === 'bow') {
+        c.translate(74, 16); c.fillStyle = '#ff5f92'; c.strokeStyle = 'rgba(120,20,60,.55)'; c.lineWidth = 3;
+        [-1, 1].forEach(function (s) { c.beginPath(); c.moveTo(0, 0); c.quadraticCurveTo(s * 34, -24, s * 42, 2); c.quadraticCurveTo(s * 34, 26, 0, 6); c.closePath(); c.fill(); c.stroke(); });
+        c.beginPath(); c.arc(0, 2, 11, 0, 7); c.fillStyle = '#ff87ab'; c.fill(); c.stroke();
+      } else if (acc === 'cap') {
+        c.fillStyle = '#4a90e2'; c.strokeStyle = 'rgba(20,50,100,.5)'; c.lineWidth = 3;
+        c.beginPath(); c.arc(0, 18, 76, Math.PI, 0); c.quadraticCurveTo(0, -34, -76, 18); c.fill(); c.stroke();
+        c.beginPath(); c.ellipse(58, 22, 52, 13, 0.12, 0, 7); c.fillStyle = '#3570b8'; c.fill(); c.stroke();
+        c.beginPath(); c.arc(0, -52, 10, 0, 7); c.fillStyle = '#ffd35a'; c.fill();
+      } else if (acc === 'beret') {
+        c.rotate(-0.14); c.fillStyle = '#e2546e'; c.strokeStyle = 'rgba(110,25,45,.5)'; c.lineWidth = 3;
+        c.beginPath(); c.ellipse(-6, -8, 84, 34, 0, 0, 7); c.fill(); c.stroke();
+        c.fillRect(-10, -48, 9, 16);
+      } else if (acc === 'witch') {
+        c.fillStyle = '#4b3566'; c.strokeStyle = 'rgba(20,10,40,.6)'; c.lineWidth = 3;
+        c.beginPath(); c.ellipse(0, 20, 104, 20, 0, 0, 7); c.fill(); c.stroke();
+        c.beginPath(); c.moveTo(-58, 16); c.quadraticCurveTo(-30, -78, 26, -128); c.quadraticCurveTo(30, -70, 58, 16); c.closePath(); c.fill(); c.stroke();
+        c.fillStyle = '#ffd35a'; c.fillRect(-52, -6, 104, 15);
+      } else if (acc === 'crown') {
+        c.translate(0, -18); c.fillStyle = '#ffd35a'; c.strokeStyle = 'rgba(150,100,10,.6)'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-52, 22); c.lineTo(-58, -30); c.lineTo(-26, -4); c.lineTo(0, -44); c.lineTo(26, -4); c.lineTo(58, -30); c.lineTo(52, 22); c.closePath(); c.fill(); c.stroke();
+        c.fillStyle = '#ff5f92'; c.beginPath(); c.arc(0, 8, 9, 0, 7); c.fill();
+      } else if (acc === 'flower') {
+        c.translate(-78, 8); c.fillStyle = '#ff9ec4'; c.strokeStyle = 'rgba(150,50,90,.5)'; c.lineWidth = 2.5;
+        for (var i = 0; i < 5; i++) { var a = i / 5 * Math.PI * 2; c.beginPath(); c.ellipse(Math.cos(a) * 17, Math.sin(a) * 17, 15, 11, a, 0, 7); c.fill(); c.stroke(); }
+        c.beginPath(); c.arc(0, 0, 10, 0, 7); c.fillStyle = '#ffd35a'; c.fill();
+      } else if (acc === 'phones') {
+        c.strokeStyle = '#3a3f52'; c.lineWidth = 13; c.beginPath(); c.arc(0, 34, 92, Math.PI * 1.08, Math.PI * 1.92); c.stroke();
+        [-1, 1].forEach(function (s) { c.fillStyle = '#ff7aa2'; c.strokeStyle = 'rgba(120,30,60,.5)'; c.lineWidth = 3; c.beginPath(); c.ellipse(s * 92, 52, 24, 34, 0, 0, 7); c.fill(); c.stroke(); c.fillStyle = '#ffd3e2'; c.beginPath(); c.ellipse(s * 92, 52, 11, 20, 0, 0, 7); c.fill(); });
+      } else if (acc === 'nightcap') {
+        c.rotate(-0.18); c.fillStyle = '#5a6fd6'; c.strokeStyle = 'rgba(30,40,110,.55)'; c.lineWidth = 3;
+        c.beginPath(); c.moveTo(-78, 22); c.quadraticCurveTo(-60, -58, 10, -72); c.quadraticCurveTo(84, -84, 96, -30); c.quadraticCurveTo(60, -44, 66, 22); c.closePath(); c.fill(); c.stroke();
+        c.fillStyle = '#eef2ff'; c.beginPath(); c.ellipse(-6, 24, 82, 15, 0, 0, 7); c.fill(); c.stroke();
+        c.beginPath(); c.arc(96, -28, 17, 0, 7); c.fill();
+        c.fillStyle = '#ffd35a'; star4(c, -28, -34, 13); c.fill(); star4(c, 26, -50, 10); c.fill();
+      } else if (acc === 'glasses') {
+        c.translate(0, 118); c.strokeStyle = '#40222a'; c.lineWidth = 6;
+        [-1, 1].forEach(function (s) { c.beginPath(); c.arc(s * 40, 0, 34, 0, 7); c.fillStyle = 'rgba(200,230,255,.20)'; c.fill(); c.stroke(); });
+        c.beginPath(); c.moveTo(-7, -8); c.quadraticCurveTo(0, -16, 7, -8); c.stroke();
+        c.beginPath(); c.moveTo(-74, -10); c.lineTo(-96, -22); c.moveTo(74, -10); c.lineTo(96, -22); c.stroke();
+        c.strokeStyle = 'rgba(255,255,255,.75)'; c.lineWidth = 5;
+        [-1, 1].forEach(function (s) { c.beginPath(); c.moveTo(s * 56, 14); c.lineTo(s * 34, -16); c.stroke(); });
+      } else if (acc === 'shades') {
+        c.translate(0, 118); c.fillStyle = 'rgba(25,25,35,.92)'; c.strokeStyle = '#111'; c.lineWidth = 5;
+        [-1, 1].forEach(function (s) { c.beginPath(); c.ellipse(s * 40, 0, 36, 27, 0, 0, 7); c.fill(); });
+        c.beginPath(); c.moveTo(-8, -6); c.lineTo(8, -6); c.stroke();
+        c.strokeStyle = 'rgba(255,255,255,.65)'; c.lineWidth = 5;
+        [-1, 1].forEach(function (s) { c.beginPath(); c.moveTo(s * 58, 12); c.lineTo(s * 34, -14); c.stroke(); });
+      }
+      c.restore();
+      if (acc === 'scarf') {
+        c.save(); c.translate(np[0], np[1]); c.scale(flip, 1); c.rotate(P.az * 0.6);
+        c.fillStyle = '#e2546e'; c.strokeStyle = 'rgba(110,25,45,.5)'; c.lineWidth = 3;
+        c.beginPath(); c.ellipse(0, 0, 74, 24, 0, 0, 7); c.fill(); c.stroke();
+        c.beginPath(); c.moveTo(38, 12); c.quadraticCurveTo(66, 70, 52, 128); c.lineTo(16, 122); c.quadraticCurveTo(22, 64, 8, 18); c.closePath(); c.fill(); c.stroke();
+        c.strokeStyle = '#ffd3dc'; c.lineWidth = 6; c.beginPath(); c.moveTo(20, 108); c.lineTo(54, 112); c.stroke();
+        c.restore();
+      }
+    }
+    function speakFa(txt) {
+      try {
+        if (!window.speechSynthesis) return;
+        var u = new SpeechSynthesisUtterance(txt.replace(/[🧶💗🐾♪~…]/g, ''));
+        u.lang = 'fa-IR'; u.rate = 0.95; u.pitch = 1.35;
+        var vs = speechSynthesis.getVoices().filter(function (v) { return v.lang && v.lang.indexOf('fa') === 0; });
+        if (vs.length) u.voice = vs[0];
+        speechSynthesis.cancel(); speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+    var affLvl = Math.floor(Math.max(0, aff) / 50) + 1;
+    function checkAffLevel() {
+      var nl = Math.floor(Math.max(0, aff) / 50) + 1;
+      if (nl > affLvl) { affLvl = nl; say('سطح علاقه‌مون شد ' + fa(nl) + '! 💗', 4200); confetti(26); setReact('love', 3000); }
+    }
+    function feedSnack() {
+      var kinds = ['🐟', '🍰', '🥛', '🍓', '🍪'];
+      snackKind = kinds[snackI++ % kinds.length];
+      bookOn = false; try { speechSynthesis.cancel(); } catch (e) {}
+      setReact('eat', 3800); say(pick(L('snack')), 3000); meow(1.25, 0.35);
+      aff = Math.min(999, aff + 2); LSset('nk2dAff', aff); checkAffLevel();
+      for (var k = 0; k < 5; k++) addFxH('heart', rnd(-70, 70), rnd(-40, 30), { vy: -46, max: 1.5, s: 0.9 });
+    }
+    function drawSnack(c) {
+      var mp = headAnchor(0, 58), bite = 1 - clamp((reactTill - now()) / 3800, 0, 1);
+      var sc2 = 1 - bite * 0.55 + Math.sin(tm * 9) * 0.05;
+      c.save(); c.translate(mp[0], mp[1] + Math.sin(tm * 9) * 4); c.scale(flip * sc2, sc2);
+      c.font = '64px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(snackKind, 0, 0); c.restore();
+    }
+    function drawButterfly(c) {
+      var bx = MW / 2 + Math.sin(tm * 0.9 + bfSeed) * 190, by = 240 + Math.sin(tm * 2.3 + bfSeed) * 90 + Math.sin(tm * 0.53) * 60;
+      var flap = Math.abs(Math.sin(tm * 16)) * 0.9 + 0.15;
+      c.save(); c.translate(bx, by); c.rotate(Math.cos(tm * 0.9 + bfSeed) * 0.35);
+      [-1, 1].forEach(function (s) {
+        c.fillStyle = 'rgba(255,150,205,.92)'; c.strokeStyle = 'rgba(150,50,110,.6)'; c.lineWidth = 2;
+        c.beginPath(); c.ellipse(s * 17 * flap, -9, 19 * flap, 13, s * -0.5, 0, 7); c.fill(); c.stroke();
+        c.fillStyle = 'rgba(170,200,255,.92)';
+        c.beginPath(); c.ellipse(s * 14 * flap, 9, 15 * flap, 10, s * 0.5, 0, 7); c.fill(); c.stroke();
+      });
+      c.fillStyle = '#4a3550'; c.beginPath(); c.ellipse(0, 0, 4.5, 15, 0, 0, 7); c.fill();
+      c.restore();
+      return [bx, by];
+    }
+    function toggleBook() {
+      bookOn = !bookOn;
+      if (bookOn) { yarnOn = false; yarnEl.classList.remove('on'); bookPageT = now() + 4200; bookSayT = now() + 900; say('باشه، کتابم رو می‌خونم! 📖', 2600); }
+      else { try { speechSynthesis.cancel(); } catch (e) {} say('کتاب رو بستم~', 1800); }
+      kick();
+    }
+    function drawBook(c) {
+      // کتابِ باز از پشت: دو جلد با زاویه، صفحه‌ها رو به خودشه و دیده نمی‌شن
+      var bp = deform(236, 468, -1), flex = Math.sin(tm * 1.3) * 4;
+      c.save(); c.translate(bp[0], bp[1]); c.scale(flip * Math.max(0.3, Math.abs(Math.cos(turnA))), 1); c.rotate(P.az * 0.5 + Math.sin(tm * 1.1) * 0.02);
+      // بلوک صفحه‌ها که از بالای جلدها پیداست
+      c.fillStyle = '#fff3da'; c.strokeStyle = 'rgba(120,100,80,.55)'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(-112, -58 - flex); c.quadraticCurveTo(-56, -76 - flex, 0, -66); c.quadraticCurveTo(56, -76 + flex, 112, -58 + flex);
+      c.lineTo(112, -44 + flex); c.quadraticCurveTo(56, -62 + flex, 0, -52); c.quadraticCurveTo(-56, -62 - flex, -112, -44 - flex); c.closePath(); c.fill(); c.stroke();
+      // جلد چپ و راست با پرسپکتیوِ باز شدن
+      [-1, 1].forEach(function (s) {
+        var grd = c.createLinearGradient(s * 112, 0, 0, 0);
+        grd.addColorStop(0, '#a83244'); grd.addColorStop(1, '#d15568');
+        c.fillStyle = grd; c.strokeStyle = 'rgba(90,20,30,.65)'; c.lineWidth = 4;
+        c.beginPath();
+        c.moveTo(0, -64);
+        c.quadraticCurveTo(s * 58, -74 + s * flex, s * 114, -52 + s * flex);
+        c.lineTo(s * 114, 62 + s * flex);
+        c.quadraticCurveTo(s * 58, 74 + s * flex, 0, 70);
+        c.closePath(); c.fill(); c.stroke();
+        c.strokeStyle = 'rgba(255,220,170,.8)'; c.lineWidth = 2.5;
+        c.beginPath();
+        c.moveTo(s * 12, -52);
+        c.quadraticCurveTo(s * 58, -60 + s * flex, s * 100, -42 + s * flex);
+        c.lineTo(s * 100, 52 + s * flex);
+        c.quadraticCurveTo(s * 58, 62 + s * flex, s * 12, 58);
+        c.stroke();
+      });
+      // عطف وسط و سایهٔ تا
+      c.strokeStyle = 'rgba(80,15,25,.75)'; c.lineWidth = 5;
+      c.beginPath(); c.moveTo(0, -64); c.quadraticCurveTo(3, 0, 0, 70); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.28)'; c.lineWidth = 3;
+      c.beginPath(); c.moveTo(7, -60); c.quadraticCurveTo(10, 0, 7, 66); c.stroke();
+      // نشان پنجه روی جلد راست
+      c.save(); c.translate(57, 8); c.scale(0.82, 0.92); c.fillStyle = 'rgba(255,227,180,.95)';
+      c.beginPath(); c.ellipse(0, 16, 25, 19, 0, 0, 7); c.fill();
+      [[-31, -11], [-11, -22], [11, -22], [31, -11]].forEach(function (q) { c.beginPath(); c.ellipse(q[0], q[1], 10, 13, q[0] * 0.012, 0, 7); c.fill(); });
+      c.restore();
+      // روبان نشانه از وسط کتاب آویزان
+      c.fillStyle = '#ffd35a'; c.beginPath(); c.moveTo(-7, 66); c.lineTo(9, 66); c.lineTo(7, 112); c.lineTo(1, 100); c.lineTo(-5, 112); c.closePath(); c.fill();
+      c.restore();
+    }
+    function toggleYarn() {
+      yarnOn = !yarnOn;
+      yarnEl.classList.toggle('on', yarnOn);
+      if (yarnOn) {
+        yarn.x = clamp(window.innerWidth / 2 - 23, 10, window.innerWidth - 56);
+        yarn.y = clamp(window.innerHeight - 190, 60, window.innerHeight - 120);
+        yarnCatches = 0; yarnMaxCatch = Math.random() < 0.5 ? 2 : 3; yarn.held = false;
+        yarn.vx = (Math.random() < 0.5 ? -1 : 1) * rnd(420, 680); yarn.vy = -rnd(420, 620);
+        sayK('yarn', 2600); meow(1.25);
+      } else say('باشه، کاموا رو جمع کردم~', 2000);
+      kick();
+    }
+    function yarnBallStep(dt) {
+      if (!yarnOn) return;
+      if (!yarn.drag && !yarn.held) {
+        yarn.vy += 950 * dt; yarn.x += yarn.vx * dt; yarn.y += yarn.vy * dt;
+        var floor = window.innerHeight - 96, ceil = 44;
+        if (yarn.y > floor) { yarn.y = floor; yarn.vy = -Math.abs(yarn.vy) * 0.62; yarn.vx *= 0.86; if (Math.abs(yarn.vy) < 60) yarn.vy = 0; }
+        if (yarn.y < ceil) { yarn.y = ceil; yarn.vy = Math.abs(yarn.vy) * 0.6; }
+        if (yarn.x < 4) { yarn.x = 4; yarn.vx = Math.abs(yarn.vx) * 0.75; }
+        if (yarn.x > window.innerWidth - 50) { yarn.x = window.innerWidth - 50; yarn.vx = -Math.abs(yarn.vx) * 0.75; }
+        yarn.vx *= Math.pow(0.35, dt);
+      }
+      yarn.rot += yarn.vx * dt * 2.2;
+      yarnEl.style.left = yarn.x + 'px'; yarnEl.style.top = yarn.y + 'px';
+      yarnEl.style.transform = 'rotate(' + yarn.rot + 'deg)';
+    }
+    function yarnChase(dt) {
+      var r = rect(), cx = r.left + r.width / 2, cy = r.top + r.height * 0.72, t = now();
+      if (yarn.held) { // توپ بین پنجه‌هاشه
+        yarn.x = cx + facing * r.width * 0.16 - 23;
+        yarn.y = r.top + r.height * 0.42 + Math.sin(t / 160) * 4 - 23;
+        yarn.vx = yarn.vy = 0;
+        if (t > yarnHoldTill) {
+          yarn.held = false;
+          if (yarnCatches >= yarnMaxCatch) { // دو سه بار گرفت، دیگه بسه: کاموا را جمع می‌کند
+            yarnOn = false; yarnEl.classList.remove('on');
+            say('بسه دیگه، خسته شدم! کاموا رو جمع کردم~ 🧶', 3200);
+            setReact('happy', 2200); meow(1.05, 0.4);
+          } else { // دور و رندوم پرتش می‌کند تا دوباره دنبالش کند
+            yarnCatchCool = t + 900;
+            yarn.vx = (Math.random() < 0.5 ? -1 : 1) * rnd(540, 800);
+            yarn.vy = -rnd(520, 720);
+            say('دوباره بندازش! 🧶', 1700);
+          }
+        }
+        return;
+      }
+      // مسیر توپ را پیش‌بینی می‌کند و می‌رود سر راهش
+      var bx = yarn.x + 23 + yarn.vx * 0.22, by = yarn.y + 23 + yarn.vy * 0.14;
+      var dx = bx - cx, dy = by - cy;
+      yarnDir = dx < 0 ? -1 : 1;
+      if (Math.abs(dx) > 22) facing = yarnDir;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist < 84 && t > yarnCatchCool && !yarn.drag) { // گرفت!
+        yarn.held = true; yarnCatches++; yarnHoldTill = t + rnd(1700, 2600);
+        aff = Math.min(999, aff + 1); LSset('nk2dAff', aff); checkAffLevel();
+        sayK('catch', 2000, 0.85); meow(1.35, 0.32); shoveAll(yarnDir * 8, -10);
+        for (var i = 0; i < 5; i++) addFx('heart', rnd(190, 440), rnd(240, 420), { vy: -55, max: 1.2, s: rnd(0.8, 1.15) });
+        return;
+      }
+      var sp = Math.min(400, 150 + dist * 1.25);
+      placeAt(r.left + dx / Math.max(1, dist) * sp * dt, r.top + dy / Math.max(1, dist) * sp * dt * 0.8);
+    }
+    yarnEl.addEventListener('pointerdown', function (e) {
+      yarn.drag = true; yarn.held = false; yarnCatches = 0; yarnMaxCatch = Math.random() < 0.5 ? 2 : 3; yarn.lx = e.clientX; yarn.ly = e.clientY; yarn.lt = now(); yarn.vx = yarn.vy = 0;
+      try { yarnEl.setPointerCapture(e.pointerId); } catch (er) {}
+      e.preventDefault(); e.stopPropagation();
+    });
+    yarnEl.addEventListener('pointermove', function (e) {
+      if (!yarn.drag) return;
+      var t = now(), dt2 = Math.max(8, t - yarn.lt);
+      yarn.vx = (e.clientX - yarn.lx) / dt2 * 1000; yarn.vy = (e.clientY - yarn.ly) / dt2 * 1000;
+      yarn.x = clamp(e.clientX - 23, 0, window.innerWidth - 46); yarn.y = clamp(e.clientY - 23, 30, window.innerHeight - 60);
+      yarn.lx = e.clientX; yarn.ly = e.clientY; yarn.lt = t; lastInput = t;
+    });
+    function yarnUp() { if (yarn.drag) { yarn.drag = false; yarn.vx = clamp(yarn.vx, -720, 720); yarn.vy = clamp(yarn.vy, -720, 720); } }
+    yarnEl.addEventListener('pointerup', yarnUp);
+    yarnEl.addEventListener('pointercancel', yarnUp);
     function idleAct(name) {
       lastInput = now();
       if (name === 'sing') setReact('sing', 6500, 'sing');
@@ -650,11 +946,13 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       if (peekTill) return 'peek';
       if (react && t < reactTill) return react;
       react = '';
+      if (yarnOn && !root.classList.contains('off')) return 'yarn';
+      if (bookOn && !root.classList.contains('off')) return 'book';
       if (state === 'sleep') return 'sleep';
       var inf = info();
       if (inf.atEnd) { if (!endT) endT = t; if (t - endT > 2200) return 'sad'; } else { endT = 0; sadSaid = false; }
       if (scrollV > 0.9 && t - lastScrollT < 600) return 'excited';
-      if (t - lastInput > 26000) return 'sleepy';
+      if (t - lastInput > 75000) return 'sleepy';
       if (inf.m > 600 && inf.pct >= 0.9 && !inf.atEnd) return 'stress';
       return 'idle';
     }
@@ -670,7 +968,9 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       if (hideTill && t > hideTill) comeBack('back');
       if (sayTill && t > sayTill) { sayEl.classList.remove('show'); sayTill = 0; }
       if (pillT && t - pillT > 4500) pill.classList.add('dim'); else pill.classList.remove('dim');
-      if (S === 'idle' && t > nextIdleAct && t - lastInput > 8000) { idleAct(pick(['sing', 'dance', 'look', 'wave', 'sway', 'nod', 'stretch', 'box', 'scratch', 'nekopaw', 'love', 'walk', 'walk', 'jump', 'spin'])); nextIdleAct = t + rnd(18000, 32000); }
+      if (S === 'idle' && t > nextIdleAct && t - lastInput > 3500) { idleAct(pick(['sing', 'dance', 'look', 'wave', 'sway', 'nod', 'stretch', 'box', 'scratch', 'nekopaw', 'love', 'walk', 'walk', 'jump', 'spin', 'sway', 'nod', 'look', 'nekopaw', 'wave', 'dance'])); nextIdleAct = t + rnd(8000, 15000); }
+      // موقعِ خواندن هم خودش یه کاری می‌کند (بینِ اسکرولها، نه وسطِ اسکرولِ تند)
+      if (S === 'idle' && t > nextReadAct && t - lastScrollT > 2500 && info().pct > 0.01) { idleAct(pick(['nod', 'sway', 'look', 'sing', 'nekopaw', 'stretch', 'scratch', 'wave', 'love', 'nod', 'sway', 'dance', 'spin'])); if (Math.random() < 0.45) sayK('read', 3000); nextReadAct = t + rnd(20000, 38000); nextIdleAct = t + rnd(9000, 16000); }
       if (S === 'idle' && t > nextChat) { sayK('read', 3200); nextChat = t + rnd(45000, 70000); }
       if (S === 'sad' && !sadSaid) { sadSaid = true; sayK('sad', 4200); }
       if (S === 'stress' && !stressSaid) { stressSaid = true; sayK('stress', 3000); }
@@ -680,8 +980,18 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
         var q = imgPt(ptr.x, ptr.y), onFace = Math.abs(q[0] - 236) < 60 && Math.abs(q[1] - 175) < 50;
         if (onFace && S === 'idle') { stareT += dt; if (stareT > 3.2) { stareT = 0; setReact('shy', 3200, 'shy'); } } else stareT = 0;
       }
+      if (t > nextOutfit && !away && !hideTill && S !== 'sleep') changeOutfit();
+      if (S === 'yarn') yarnChase(dt);
+      if (!bfOn && S === 'idle' && !away && Math.random() < dt * 0.012) { bfOn = true; bfTill = t + rnd(9000, 14000); bfSeed = rnd(0, 9); say('یه پروانه! 🦋', 2400); }
+      if (bfOn && t > bfTill) { bfOn = false; if (S === 'idle') { setReact('jump', 1100); say('گرفتمش… نه، رفت! 🦋', 2400); } }
+      if (t > ambT && !away) { ambT = t + rnd(700, 1600); var mo = new Date().getMonth(); addFx(mo === 11 || mo === 0 || mo === 1 ? 'flake' : 'petal', rnd(20, MW - 20), -10, { vy: rnd(42, 78), vx: rnd(-16, 16), max: 9, s: rnd(0.7, 1.3), vr: rnd(-1.4, 1.4) }); }
+      if (S === 'book') {
+        if (t > bookPageT) { bookPageT = t + rnd(4200, 6500); shoveAll(rnd(-6, 6), -4); }
+        if (t > bookSayT) { bookSayT = t + rnd(6500, 9500); var bl = pick(L('book')); say(bl, 4200); speakFa(bl); }
+      }
+      if (t > nextBreak && S !== 'sleep' && !away) { nextBreak = t + 20 * 60000; setReact('stretch', 3200, 'brk', 4200); }
       var pg = pageInfo();
-      if (pg) { if (lastPg >= 0 && pg[1] > lastPg && S === 'idle') { setReact('celebrate', 1800, 'page', 2200); confetti(); } lastPg = pg[1]; }
+      if (pg) { if (lastPg >= 0 && pg[1] > lastPg && S === 'idle') { if (Math.random() < 0.45) { setReact('celebrate', 1800, 'page', 2200); confetti(); } else idleAct(pick(['wave', 'nekopaw', 'dance', 'jump', 'spin', 'love', 'box'])); } lastPg = pg[1]; }
       var inf = info();
       if (inf.m > 900) {
         var mk = inf.pct >= 0.75 ? 3 : inf.pct >= 0.5 ? 2 : inf.pct >= 0.25 ? 1 : 0;
@@ -722,9 +1032,9 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       else {
         if (t > nextGlance) { glanceTill = t + rnd(1200, 2200); nextGlance = t + rnd(6000, 11000); }
         if (t < glanceTill) { gx = 0; gy = 0; }
-        else { gx = clamp((window.innerWidth / 2 - cx) / 400, -0.7, 0.7) + Math.sin(t / 900) * 0.2; gy = 0.5 + Math.sin(t / 1300) * 0.1; }
+        else { gx = clamp((window.innerWidth / 2 - cx) / 400, -0.7, 0.7) * 0.4 + Math.sin(t / 1150) * 0.55; gy = 0.55 + Math.sin(t / 575) * 0.09; } // چشمها خطهای خواندن را دنبال می‌کنند
       }
-      tg.ax = gx * 0.85 + Math.sin(t / 470) * 0.03; tg.ay = gy * 0.6; tg.az = Math.sin(t / 1400) * 0.045 - gx * 0.05; tg.bx = Math.sin(t / 1900) * 0.022; tg.lean = Math.sin(t / 2600 + 0.8) * 0.014; tg.shift = Math.sin(t / 3400) * 7; spinFlare = 0; turnA = 0;
+      tg.ax = gx * 0.85 + Math.sin(t / 470) * 0.03; tg.ay = gy * 0.6; if (bfOn && S === 'idle') { tg.ax = Math.sin(tm * 0.9 + bfSeed) * 0.95; tg.ay = -0.25 + Math.sin(tm * 2.3 + bfSeed) * 0.3; tg.earT = 0.7; } tg.az = Math.sin(t / 1400) * 0.045 - gx * 0.05; tg.bx = Math.sin(t / 1900) * 0.022; tg.lean = Math.sin(t / 2600 + 0.8) * 0.014; tg.shift = Math.sin(t / 3400) * 7; spinFlare = 0; turnA = 0;
       switch (S) {
         case 'excited': hl = hr = 1; mm = 1; tg.mOpen = 0.6; tg.hop = reduced ? 0 : -Math.abs(Math.sin(t / 110)) * 17; tg.sq = Math.sin(t / 110) * 0.35; tg.az = Math.sin(t / 220) * 0.07; tg.bx = Math.sin(t / 220) * 0.04; tg.shift = Math.sin(t / 220) * 8; tg.tailWag = 3; tg.tailAmp = 1.6; tg.blush = 0.6; if (Math.random() < dt * 4) addFx('spark', rnd(60, 500), rnd(40, 500), { max: 0.8 }); break;
         case 'stress': mm = 3; tg.earT = -0.3; tg.tailWag = 2.4; tg.tailAmp = 1.5; tg.ax = Math.sin(t / 160) * 0.5; tg.ay = 0.3; tg.az = Math.sin(t / 90) * 0.03; tg.shake = 0.8; tg.sq = 0.3; tg.shift = Math.sin(t / 130) * 4; if (Math.random() < dt * 0.6) addFxH('drop', -95, -40, { vy: 40, max: 1.2, s: 1.2 }); break;
@@ -763,6 +1073,9 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
         case 'walk': mm = talkTill > t ? 0 : 1; tg.mOpen = 0.2; tg.ax = walkDir * 0.55; tg.az = Math.sin(t / 200) * 0.06; tg.bx = Math.sin(t / 200) * 0.05; tg.lean = walkDir * 0.055 + Math.sin(t / 200) * 0.02; tg.shift = Math.sin(t / 200) * 6; tg.hop = -Math.abs(Math.sin(t / 200)) * 9; tg.sq = Math.sin(t / 100) * 0.12; tg.tailWag = 2; tg.tailAmp = 1.35; break;
         case 'jump': hl = hr = 1; mm = 1; tg.mOpen = 0.7; tg.tailWag = 3; break;
         case 'spin': hl = hr = 1; mm = 1; tg.mOpen = 0.5; tg.tailWag = 3; break;
+        case 'yarn': hl = hr = 1; mm = 1; tg.mOpen = 0.45; tg.ax = yarnDir * 0.75; tg.ay = 0.25; tg.az = yarnDir * 0.07; tg.lean = yarnDir * 0.08; tg.hop = -Math.abs(Math.sin(t / 150)) * 11; tg.sq = Math.sin(t / 150) * 0.25; tg.tailWag = 3.5; tg.tailAmp = 1.8; tg.earT = 0.35; break;
+        case 'eat': tg.ay = 0.3 + Math.sin(t / 140) * 0.08; tg.blush = 0.8; tg.eyeHappy = 0.8; tg.tailWag = 2.2; tg.tailAmp = 1; mm = 2; tg.mOpen = 0.25 + Math.abs(Math.sin(t / 140)) * 0.45; break;
+        case 'book': tg.ay = 0.62; tg.ax = Math.sin(t / 1150) * 0.55; tg.az = Math.sin(t / 2300) * 0.05; tg.bx = 0.03; tg.blush = 0.35; tg.tailWag = 0.8; tg.tailAmp = 0.7; tg.earT = 0.1; mm = talkTill > t ? 2 : 0; tg.mOpen = talkTill > t ? 0.2 + Math.abs(Math.sin(t / 90)) * 0.3 : 0; break;
         case 'stomp': mm = 4; lid = 0.35; tg.earT = -0.85; tg.ax = 0.45; tg.lean = 0.08; tg.shake = 1.2; tg.tailAmp = 2; break;
         default: break;
       }
@@ -805,6 +1118,9 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
           else { if (!jumpLanded) { jumpLanded = true; shoveAll(0, 30); for (var jd = 0; jd < 6; jd++) addFx('puff', rnd(190, 440), 990, { vx: rnd(-55, 55), vy: -16, max: 0.8, s: 0.95 }); } tg.sq = 0.85 * Math.max(0, 1 - (e0 - 1.0) / 0.32); L_(64, 470); R_(406, 470); }
           break;
         case 'spin': { if (e0 < 0.2) { spinLanded = false; tg.sq = (e0 / 0.2) * 0.8; tg.lean = -0.09; tg.az = -0.08; L_(88, 500); R_(382, 500); } else { var sp2 = clamp((e0 - 0.2) / 1.45, 0, 1), pp = sp2 - Math.sin(sp2 * Math.PI * 2) / (Math.PI * 2); turnA = reduced ? 0 : pp * Math.PI * 2; spinFlare = reduced ? 0 : Math.sin(pp * Math.PI); tg.hop = -Math.sin(pp * Math.PI) * 26; tg.sq = Math.sin(pp * Math.PI * 2) * 0.3; tg.lean = Math.sin(pp * Math.PI * 2) * 0.06; tg.az = Math.sin(pp * Math.PI * 2) * 0.1; L_(108 - spinFlare * 26, 338 - spinFlare * 40); R_(362 + spinFlare * 26, 338 - spinFlare * 40); tg.liftL = tg.liftR = Math.sin(pp * Math.PI) * 0.4; tg.footL = -spinFlare * 0.8; tg.footR = spinFlare * 0.8; if (sp2 >= 1 && !spinLanded) { spinLanded = true; shoveAll(14, 18); for (var sd = 0; sd < 5; sd++) addFx('spark', rnd(150, 480), rnd(120, 520), { max: 0.9 }); } } } break;
+        case 'yarn': sn = Math.sin(t / 130); if (yarn.held) { L_(202, 372 + Math.sin(t / 160) * 9); R_(268, 372 - Math.sin(t / 160) * 9); tg.liftL = tg.liftR = 0.18; } else if (yarnDir > 0) { R_(392 + sn * 30, 330 + Math.cos(t / 130) * 46); L_(92, 520 + sn * 18); tg.liftL = Math.max(0, Math.sin(t / 150)) * 0.55; tg.liftR = Math.max(0, -Math.sin(t / 150)) * 0.55; tg.footL = Math.sin(t / 150); tg.footR = -Math.sin(t / 150); } else { L_(78 - sn * 30, 330 + Math.cos(t / 130) * 46); R_(378, 520 + sn * 18); tg.liftL = Math.max(0, Math.sin(t / 150)) * 0.55; tg.liftR = Math.max(0, -Math.sin(t / 150)) * 0.55; tg.footL = Math.sin(t / 150); tg.footR = -Math.sin(t / 150); } break;
+        case 'eat': L_(186, 300 + Math.sin(t / 140) * 7); R_(286, 300 - Math.sin(t / 140) * 7); tg.liftL = tg.liftR = 0.5; break;
+        case 'book': L_(128, 512 + Math.sin(t / 900) * 5); R_(344, 512 - Math.sin(t / 900) * 5); tg.liftL = tg.liftR = 0.12; break;
         case 'sleep': sn = Math.sin(t / 900) * 5; L_(76, 604 + sn); R_(394, 604 + sn); break;
         default: L_(68 + Math.sin(t / 620) * 9, 590 + Math.cos(t / 620) * 8); R_(402 - Math.sin(t / 620 + 0.6) * 9, 590 + Math.cos(t / 620 + 0.6) * 8); tg.liftL = Math.max(0, Math.sin(t / 1700)) * 0.14; tg.liftR = Math.max(0, -Math.sin(t / 1700)) * 0.14; tg.footL = Math.sin(t / 1700) * 0.3; tg.footR = Math.sin(t / 1700) * 0.3; break;
       }
@@ -845,6 +1161,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       if (document.hidden || root.classList.contains('off')) return;
       var dt = lastF ? Math.min(0.05, (ts - lastF) / 1000) : 0.016; lastF = ts; tm += dt;
       if (flying) flyStep(dt);
+      yarnBallStep(dt);
       if (curS === 'walk' && !held) {
         facing = walkDir;
         var wr = rect(), nx = wr.left + walkDir * 42 * dt;
@@ -891,7 +1208,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       var t = now(), mdx = e.clientX - pd.lx, mdy = e.clientY - pd.ly, mdt = Math.max(8, t - pd.lt);
       if (pd.mode === 'drag') {
         placeAt(pd.sx + dx, pd.sy + dy);
-        vel.x = vel.x * 0.5 + (mdx / mdt) * 0.5; vel.y = vel.y * 0.5 + (mdy / mdt) * 0.5; if (Math.abs(mdx) > 3) facing = mdx < 0 ? -1 : 1;
+        vel.x = vel.x * 0.5 + (mdx / mdt) * 0.5; vel.y = vel.y * 0.5 + (mdy / mdt) * 0.5;
         var kk = MW / cssW; shoveAll(-mdx * kk * 0.4, -mdy * kk * 0.4);
       } else if (pd.mode === 'stroke') {
         pd.rub += Math.sqrt(mdx * mdx + mdy * mdy);
@@ -914,7 +1231,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       }
     }
     function startDrag() {
-      held = true; root.classList.add('drag'); vel.x = vel.y = 0;
+      held = true; facing = 1; root.classList.add('drag'); vel.x = vel.y = 0;
       if (hideTill || peekTill) { hideTill = peekTill = 0; }
       if (state === 'sleep') state = 'idle';
       sayK('held', 1800, 0.6);
@@ -925,7 +1242,7 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       if (sp > 0.55 && !reduced) { flying = true; impactV = 0; vel.x = clamp(vel.x, -2.6, 2.6); vel.y = clamp(vel.y, -2.6, 2.6); }
       else settle();
     }
-    function flyStep(dt) { if (Math.abs(vel.x) > 0.25) facing = vel.x < 0 ? -1 : 1;
+    function flyStep(dt) {
       var ms = dt * 1000, r = rect(), x = r.left + vel.x * ms, y = r.top + vel.y * ms;
       vel.y += 0.0032 * ms;
       var maxX = window.innerWidth - cssW, maxY = window.innerHeight - cssH - 20;
@@ -958,6 +1275,10 @@ _NEKO2D_JS = r"""/* Neko2D v5 — همهٔ حرکت‌ها با پیش‌حرک�
       ['🙆', 'کش‌وقوس', function () { idleAct('stretch'); }],
       ['🥊', 'مشت‌بازی', function () { idleAct('box'); }],
       ['🐱', 'گربهٔ شانس', function () { idleAct('nekopaw'); }],
+      ['🧶', 'کاموا', function () { toggleYarn(); }],
+      ['👗', 'لباس', function () { changeOutfit(); }],
+      ['📖', 'کتاب بخون', function () { toggleBook(); }],
+      ['🍰', 'خوراکی بده', function () { feedSnack(); }],
       ['💗', 'قلب', function () { idleAct('love'); }],
       ['🚶', 'قدم بزن', function () { idleAct('walk'); }],
       ['⤴', 'بپر', function () { idleAct('jump'); }],
