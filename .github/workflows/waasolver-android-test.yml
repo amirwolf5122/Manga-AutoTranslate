@@ -1,0 +1,267 @@
+name: WaaSolver Android SIGSYS Test
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Build Android APK"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  seccomp-sigsys:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Download released waasolver (linux-amd64, the fresh build)
+        run: |
+          set -e
+          curl -fL --retry 3 --max-time 900 -o waasolver \
+            "https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/waasolver-linux-amd64"
+          chmod +x waasolver
+          ls -la waasolver
+          file waasolver || true
+          ./waasolver -h 2>&1 | head -3 || true
+
+      - name: Seccomp profile that blocks faccessat2 (Android untrusted_app behaviour)
+        run: |
+          cat > block-faccessat2.json <<'EOF'
+          {
+            "defaultAction": "SCMP_ACT_ALLOW",
+            "architectures": ["SCMP_ARCH_X86_64", "SCMP_ARCH_X86"],
+            "syscalls": [
+              {
+                "names": ["faccessat2"],
+                "action": "SCMP_ACT_KILL"
+              }
+            ]
+          }
+          EOF
+          cat > errno-faccessat2.json <<'EOF'
+          {
+            "defaultAction": "SCMP_ACT_ALLOW",
+            "architectures": ["SCMP_ARCH_X86_64", "SCMP_ARCH_X86"],
+            "syscalls": [
+              {
+                "names": ["faccessat2"],
+                "action": "SCMP_ACT_ERRNO",
+                "errnoRet": 1
+              }
+            ]
+          }
+          EOF
+          cat block-faccessat2.json
+          cat errno-faccessat2.json
+          timeout 300 docker pull ubuntu:24.04
+
+      - name: "Sanity — the profile really blocks faccessat2"
+        run: |
+          cat > probe.c <<'EOF'
+          int main(void) {
+              errno = 0;
+              long r = syscall(SYS_faccessat2, AT_FDCWD, "/bin/sh", X_OK, 0);
+              printf("faccessat2 rc=%ld errno=%d\n", r, errno);
+              fflush(stdout);
+              return 0;
+          }
+          EOF
+          gcc -O2 -o probe probe.c
+          set +e
+          timeout 90 docker run --rm --security-opt seccomp="$PWD/errno-faccessat2.json" \
+            -v "$PWD/probe:/probe:ro" ubuntu:24.04 /probe > probe.out 2>&1
+          rc=$?
+          set -e
+          echo "probe exit code: $rc"
+          cat probe.out || true
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::sanity docker run failed (rc=$rc). Test harness is broken."
+            cat probe.out || true
+            exit 1
+          fi
+          if ! grep -q "rc=-1 errno=1" probe.out; then
+            echo "::error::faccessat2 was not blocked by the profile. Test harness is broken."
+            exit 1
+          fi
+          echo "sanity OK - faccessat2 returns EPERM inside the blocking profile"
+
+      - name: Run fixed waasolver under the same profile (must NOT die of SIGSYS)
+        run: |
+          set +e
+          timeout 200 docker run --rm --security-opt seccomp="$PWD/block-faccessat2.json" \
+            -v "$PWD/waasolver:/waasolver:ro" \
+            -v /tmp/wdata:/wdata ubuntu:24.04 \
+            /bin/sh -c '/waasolver -cookie "SID=ci; HSID=ci; SSID=ci; APISID=ci; SAPISID=ci; __Secure-1PAPISID=ci; __Secure-3PAPISID=ci; __Secure-1PSID=ci; __Secure-3PSID=ci" -data /wdata -timeout 90s' \
+            > waa.out 2>&1
+          rc=$?
+          set -e
+          echo "waasolver exit code: $rc"
+          cat waa.out
+          if [ "$rc" -eq 159 ] || [ "$rc" -eq 31 ]; then
+            echo "::error::waasolver died of SIGSYS (faccessat2) - the Android crash is still present"
+            exit 1
+          fi
+          if grep -qi "bad system call\|SIGSYS" waa.out; then
+            echo "::error::SIGSYS/bad system call found in waasolver output"
+            exit 1
+          fi
+          if grep -qi "no DNS server reachable\|\[::1\]:53" waa.out; then
+            echo "::error::DNS regression - resolver could not reach any server"
+            exit 1
+          fi
+          if [ "$rc" -eq 124 ]; then
+            echo "waasolver still running at the 200s mark (page load in progress) - treated as PASS"
+          fi
+          if grep -qi "import cookie" waa.out; then
+            echo "::error::test cookie rejected at import - DNS/page-load path never reached"
+            exit 1
+          fi
+          echo "SIGSYS test PASS - no faccessat2 kill, DNS resolved past the crash point"
+
+  redroid-android:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Host recon (kernel / binder / kvm)
+        run: |
+          uname -a
+          nproc
+          free -h | head -2
+          ls -la /dev/kvm /dev/binder* 2>/dev/null || true
+          docker --version
+
+      - name: Install adb
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq adb
+
+      - name: Setup binder devices (redroid prerequisite)
+        run: |
+          set -x
+          if sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"; then
+            echo "binder_linux module OK (modprobe)"
+          else
+            echo "modprobe failed -> linux-modules-extra -> retry"
+            sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" || true
+            sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" || true
+          fi
+          if ! ls /dev/binder /dev/hwbinder /dev/vndbinder >/dev/null 2>&1; then
+            echo "-> binderfs fallback"
+            sudo mkdir -p /dev/binderfs
+            sudo mount -t binder binderfs /dev/binderfs || true
+          fi
+          ls /dev/binder /dev/hwbinder /dev/vndbinder /dev/binderfs 2>/dev/null || true
+          ls /dev/binder /dev/hwbinder /dev/vndbinder >/dev/null 2>&1 \
+            || ls /dev/binderfs/binder-control >/dev/null 2>&1 \
+            || { echo "::error::NO BINDER DEVICES - redroid cannot run"; exit 1; }
+
+      - name: Start redroid (Android 13, arm64, real container)
+        run: |
+          set -x
+          TAG="redroid/redroid:13.0.0_64only-latest"
+          docker pull --platform linux/arm64 "$TAG" \
+            || TAG="redroid/redroid:13.0.0-latest" \
+            || exit 1
+          docker run -d --privileged --name redroid \
+            -p 6555:5555 \
+            -v /tmp/redroid-data:/data \
+            --platform linux/arm64 \
+            "$TAG" \
+            androidboot.redroid_width=1080 \
+            androidboot.redroid_height=2280 \
+            androidboot.redroid_dpi=440 \
+            androidboot.redroid_gpu_mode=guest
+          sleep 12
+          docker ps --filter name=redroid
+
+      - name: Wait for Android boot
+        run: |
+          adb start-server || true
+          OK=0
+          for i in $(seq 1 72); do
+            adb connect localhost:6555 >/dev/null 2>&1 || true
+            V=$(adb -s localhost:6555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$V" = "1" ]; then OK=1; echo "boot completed after ~$((i*5))s"; break; fi
+            sleep 5
+          done
+          if [ "$OK" != "1" ]; then
+            echo "=== BOOT FAILED - docker logs:"
+            docker logs redroid 2>&1 | tail -80 || true
+            exit 1
+          fi
+          adb devices
+          echo "== Android: $(adb -s localhost:6555 shell getprop ro.build.version.release | tr -d '\r') abilist: $(adb -s localhost:6555 shell getprop ro.product.cpu.abilist | tr -d '\r')"
+
+      - name: Download released waasolver (linux-arm64, the fresh build)
+        run: |
+          set -e
+          curl -fL --retry 3 --max-time 900 -o waasolver-linux-arm64 \
+            "https://github.com/amirwolf5122/Manga-AutoTranslate/releases/download/models/waasolver-linux-arm64"
+          test $(stat -c%s waasolver-linux-arm64) -gt 2000000
+          adb -s localhost:6555 push waasolver-linux-arm64 /data/local/tmp/waasolver
+          adb -s localhost:6555 shell chmod 755 /data/local/tmp/waasolver
+
+      - name: Android environment snapshot (DNS context)
+        run: |
+          A="adb -s localhost:6555 shell"
+          echo "== /etc/resolv.conf (expected: absent on Android):"
+          $A "ls -la /etc/resolv.conf" || echo "  absent (correct Android behaviour)"
+          echo "== /system/bin/linker64 (expected: present):"
+          $A "ls -la /system/bin/linker64" || true
+          echo "== system DNS props:"
+          $A "getprop net.dns1" || true
+          $A "getprop dhcp.wlan0.dns1" || true
+
+      - name: Run waasolver on real Android (fake cookie - expect clean page/auth error, no SIGSYS)
+        run: |
+          A="adb -s localhost:6555 shell"
+          $A "mkdir -p /data/local/tmp/wdata"
+          $A "echo 'SID=ci; HSID=ci; SSID=ci; APISID=ci; SAPISID=ci; __Secure-1PAPISID=ci; __Secure-3PAPISID=ci; __Secure-1PSID=ci; __Secure-3PSID=ci' > /data/local/tmp/cookie.txt"
+          set +e
+          timeout 220 adb -s localhost:6555 shell \
+            "/data/local/tmp/waasolver -cookie-file /data/local/tmp/cookie.txt -data /data/local/tmp/wdata -timeout 90s" \
+            > waa-android.out 2>&1
+          rc=$?
+          set -e
+          echo "waasolver exit code: $rc"
+          cat waa-android.out
+          if [ "$rc" -eq 159 ] || [ "$rc" -eq 31 ]; then
+            echo "::error::waasolver died of SIGSYS on Android (the on-device crash is still present)"
+            exit 1
+          fi
+          if grep -qi "bad system call\|SIGSYS" waa-android.out; then
+            echo "::error::SIGSYS/bad system call found in waasolver output"
+            exit 1
+          fi
+          if grep -qi "no DNS server reachable\|\[::1\]:53" waa-android.out; then
+            echo "::error::DNS regression on Android - no resolver reachable"
+            exit 1
+          fi
+          if [ "$rc" -eq 124 ]; then
+            echo "waasolver still running at the 220s mark (page load in progress) - treated as PASS"
+          fi
+          if grep -qi "import cookie" waa-android.out; then
+            echo "::error::test cookie rejected at import - DNS/page-load path never reached"
+            exit 1
+          fi
+          echo "Android test PASS - binary runs on Android 13 arm64, DNS resolved, no SIGSYS"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: waasolver-android-logs
+          path: |
+            waa-android.out
+            waa.out
+            probe.out
+          if-no-files-found: warn

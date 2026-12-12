@@ -1,0 +1,128 @@
+name: CI Imgs QA
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Chapter URLs (comma separated) — خالی = فقط ci_imgs"
+        required: false
+        default: "https://asurascans.com/comics/the-shepherd-wizard-c3ec229b/chapter/46"
+      skip_ci_imgs:
+        description: "رد کردن تست ci_imgs (فقط فصل)"
+        required: false
+        default: "false"
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/ci-imgs-qa.yml"
+      - "manga_sections/70_extract.py"
+      - "manga_sections/30_ocr.py"
+      - "manga_sections/20_models.py"
+
+permissions:
+  contents: read
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system deps
+        run: sudo apt-get update -y && sudo apt-get install -y libgl1 libglib2.0-0 libsm6 libxext6
+
+      - name: Install python deps (OpenVINO OCR engine = fast CPU)
+        run: |
+          python -m pip install --upgrade pip
+          pip install rapidocr onnxruntime opencv-python-headless numpy pillow requests
+          pip install --no-deps openvino==2024.1.0
+          pip install --no-deps rapidocr-openvino==1.4.4
+          pip install openvino-telemetry packaging
+          python -c "import openvino, rapidocr_openvino; print('OpenVINO OCR OK')"
+
+      - name: Run ALL ci_imgs (fake-translate, full render, per-image timing)
+        if: ${{ inputs.skip_ci_imgs != 'true' }}
+        run: |
+          set +e
+          mkdir -p /tmp/qa/logs /tmp/qa/out
+          PASS=0; FAIL=0
+          for f in ci_imgs/*.jpg ci_imgs/*.jpeg ci_imgs/*.png ci_imgs/*.webp; do
+            [ -f "$f" ] || continue
+            tag=$(basename "$f"); tag="${tag%.*}"
+            echo "=== $tag ==="
+            start=$(date +%s)
+            timeout 600 python3 -X utf8 -u manga.py \
+              -i "$f" -o "/tmp/qa/out/${tag}.pdf" \
+              --font fonts/Vazirmatn-Bold.ttf \
+              --fake-translate --cpu --debug --workers 1 \
+              --clean-method opencv --no-resume \
+              > "/tmp/qa/logs/${tag}.log" 2>&1
+            rc=$?
+            end=$(date +%s)
+            dur=$((end-start))
+            echo "rc=$rc time=${dur}s" | tee -a "/tmp/qa/logs/${tag}.log"
+            echo "TIME ${tag} ${dur}s rc=${rc}" >> /tmp/qa/timing.txt
+            if [ $rc -eq 0 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); fi
+          done
+          echo "" >> /tmp/qa/timing.txt
+          echo "PASS=$PASS FAIL=$FAIL"
+          cat /tmp/qa/timing.txt
+          [ $FAIL -eq 0 ] || exit 1
+
+      - name: Run chapter URL (extraction test, OpenCV mode)
+        if: ${{ inputs.urls != '' }}
+        run: |
+          set +e
+          mkdir -p /tmp/qa/logs /tmp/qa/out
+          start=$(date +%s)
+          timeout 3000 python3 -X utf8 -u manga.py \
+            -i "${{ inputs.urls }}" -o /tmp/qa/out/chapter.pdf \
+            --font fonts/Vazirmatn-Bold.ttf \
+            --fake-translate --cpu --debug --workers 1 \
+            --clean-method opencv --no-resume \
+            > /tmp/qa/logs/chapter.log 2>&1
+          rc=$?
+          end=$(date +%s)
+          echo "chapter rc=$rc time=$((end-start))s" | tee -a /tmp/qa/timing.txt
+          grep -E "زمانِ استخراج|میانگینِ|ناحیه|چرخش|جهت" /tmp/qa/logs/chapter.log | head -80 || true
+          tail -50 /tmp/qa/logs/chapter.log
+          exit $rc
+
+      - name: Speed bench (extract + clean)
+        if: always()
+        run: |
+          set +e
+          SPEED_OUT=/tmp/qa/speed.json timeout 900 python3 -X utf8 -u scripts/bench_speed_gh.py \
+            > /tmp/qa/logs/speed.log 2>&1
+          cat /tmp/qa/speed.json 2>/dev/null || true
+          cat /tmp/qa/logs/speed.log | tail -40
+
+      - name: Collect debug pages
+        if: always()
+        run: |
+          mkdir -p /tmp/qa/debug
+          cp /tmp/qa/out/*.cache/debug*/* /tmp/qa/debug/ 2>/dev/null || true
+          ls /tmp/qa/debug | head -20 || true
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-imgs-qa
+          path: |
+            /tmp/qa/out/
+            /tmp/qa/logs/
+            /tmp/qa/timing.txt
+            /tmp/qa/speed.json
+            /tmp/qa/debug/
+          if-no-files-found: warn
+          retention-days: 7
