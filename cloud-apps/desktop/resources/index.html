@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مانگا کلود</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0e14;overflow:hidden;
+font-family:Tahoma,sans-serif}
+#fr{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff}
+</style>
+</head>
+<body>
+<iframe id="fr" src="https://amirwolf512-manga-autotranslate.hf.space/"></iframe>
+<script src="neutralino.js"></script>
+<script>
+(function () {
+  function shQ(s) {
+    return "'" + String(s).replace(/'/g, "'\\''") + "'";
+  }
+  function openChildBrowser(url) {
+    var u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u) || u.length > 4096) return;
+    try {
+      var args = Array.isArray(window.NL_ARGS) ? window.NL_ARGS : [];
+      var bin = args[0] || '';
+      var kept = [];
+      for (var i = 0; i < args.length; i++) {
+        var a = String(args[i] || '');
+        if (i === 0 || a.indexOf('--path=') === 0 || a === '--debug-mode' || a === '--load-dir-res') {
+          kept.push(shQ(a));
+        }
+      }
+      if (kept.length) {
+        var cmd = kept.join(' ')
+          + ' --enable-server=false --enable-native-api=false'
+          + ' --window-exit-process-on-close=true --window-use-saved-state=false'
+          + ' --window-maximize=false --window-width=1120 --window-height=760'
+          + ' --window-title=' + shQ('مرورگر داخلی — مانگا کلود')
+          + ' --url=' + shQ(u);
+        Neutralino.os.execCommand(cmd, { background: true }).catch(function () {
+          try { Neutralino.os.open(u); } catch (e2) {}
+        });
+        return;
+      }
+    } catch (e) {}
+    try { Neutralino.os.open(u); } catch (e) {}
+  }
+  window.addEventListener('message', function (ev) {
+    try {
+      var fr = document.getElementById('fr');
+      if (!fr || ev.source !== fr.contentWindow) return;
+      var d = ev.data;
+      if (!d || typeof d !== 'object') return;
+      if (d.type === 'mtShellPing') {
+        ev.source.postMessage({ type: 'mtShellPong', shell: 'neutralino' }, '*');
+        return;
+      }
+      if (d.type === 'mtOpenSite' && d.url) {
+        openChildBrowser(d.url);
+        return;
+      }
+      if (d.type === 'mtOpenSys' && d.url) {
+        try { Neutralino.os.open(String(d.url)); } catch (e) {}
+        return;
+      }
+    } catch (e) {}
+  });
+  try {
+    Neutralino.init();
+    Neutralino.events.on('windowClose', function () {
+      try { Neutralino.app.exit(); } catch (e) {}
+    });
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
