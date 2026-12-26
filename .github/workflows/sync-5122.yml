@@ -1,0 +1,59 @@
+name: Sync Releases to amirwolf5122
+
+on:
+  workflow_dispatch:
+
+jobs:
+  sync:
+    if: github.repository == 'amirwolf5122/Manga-AutoTranslate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SRC_REPO: amirwolf5122/Manga-AutoTranslate
+      DST_REPO: amirwolf5122/Manga-AutoTranslate
+    steps:
+      - name: Mirror app, clouds, and models releases
+        env:
+          SRC_TOKEN: ${{ github.token }}
+          DST_TOKEN: ${{ secrets.PAT_5122 }}
+        run: |
+          set -euo pipefail
+          for tag in app clouds models; do
+            echo "=== SYNCING RELEASE: $tag ==="
+            rm -rf "/tmp/sync_$tag"
+            mkdir -p "/tmp/sync_$tag"
+
+            GH_TOKEN="$SRC_TOKEN" gh release download "$tag" -R "$SRC_REPO" -D "/tmp/sync_$tag"
+            ls -lh "/tmp/sync_$tag"
+
+            GH_TOKEN="$DST_TOKEN" python3 - <<PY
+          import json, os, urllib.request
+          tok = os.environ["DST_TOKEN"]
+          repo = os.environ["DST_REPO"]
+          tag = "$tag"
+          hdr = {"Authorization": f"token {tok}", "User-Agent": "gh-sync", "Accept": "application/vnd.github+json"}
+          rels = json.loads(urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{repo}/releases", headers=hdr)).read())
+          for r in rels:
+              if r.get("tag_name") == tag and r.get("draft"):
+                  urllib.request.urlopen(urllib.request.Request(f"https://api.github.com/repos/{repo}/releases/{r['id']}", headers=hdr, method="DELETE"))
+                  print(f"Deleted stale draft release {r['id']} for {tag}")
+          PY
+
+            if ! GH_TOKEN="$DST_TOKEN" gh release view "$tag" -R "$DST_REPO" >/dev/null 2>&1; then
+              GH_TOKEN="$DST_TOKEN" gh release create "$tag" -R "$DST_REPO" \
+                --target main --title "$tag" --notes "Synced $tag assets"
+            else
+              GH_TOKEN="$DST_TOKEN" gh release edit "$tag" -R "$DST_REPO" \
+                --target main --draft=false
+            fi
+
+            GH_TOKEN="$DST_TOKEN" gh release upload "$tag" /tmp/sync_"$tag"/* -R "$DST_REPO" --clobber
+            echo "=== DONE: $tag ==="
+          done
+
+          echo "=== FINAL CHECK ON $DST_REPO ==="
+          GH_TOKEN="$DST_TOKEN" gh release list -R "$DST_REPO"
+          for tag in app clouds models; do
+            echo "--- $tag ---"
+            GH_TOKEN="$DST_TOKEN" gh release view "$tag" -R "$DST_REPO" --json isDraft,assets --jq '{isDraft, count: (.assets | length)}'
+          done

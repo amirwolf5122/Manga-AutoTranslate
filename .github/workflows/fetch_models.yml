@@ -1,0 +1,98 @@
+name: Mirror OCR models
+
+on:
+  workflow_dispatch:
+    inputs:
+      ar_only:
+        description: "Only mirror OpenOCRv2 AR INT8 + FP16"
+        type: boolean
+        default: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download and verify OpenOCRv2 AR INT8 + FP16
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p models
+          ar="https://huggingface.co/Yesianrohn/OpenOCRv2-CPU/resolve/36b196a78beb0964a2714b638598170da871249b/ar"
+          curl -fsSL --retry 3 -o models/openocrv2_ar_decoder_fp16.safetensors "$ar/fp16/decoder.safetensors"
+          curl -fsSL --retry 3 -o models/openocrv2_rec_ar_fp16.onnx "$ar/fp16/recognizer.onnx"
+          curl -fsSL --retry 3 -o models/openocrv2_rec_ar_int8.onnx "$ar/int8/recognizer.onnx"
+          curl -fsSL --retry 3 -o models/openocrv2_ar_decoder.safetensors "$ar/int8/decoder.safetensors"
+          curl -fsSL --retry 3 -o models/openocrv2_ar_preprocess.json "$ar/preprocess.json"
+          sha256sum --check <<'HASHES'
+          6b87199a6902c420d9e3cdfb31dbaeb766ee97d6550e1fb02f4b0ddcbeba8a20  models/openocrv2_rec_ar_fp16.onnx
+          520f48ad4101943284c43d2eca16600dde3744aaf23e7c2c14225d047f2f9df5  models/openocrv2_ar_decoder_fp16.safetensors
+          51d95a9cf0ffa9083094fa7e957fcd9e2e671b27d04c56f00282e97b67b9bfd1  models/openocrv2_rec_ar_int8.onnx
+          4bfadbe2a78152603039f8b242afd0f91ffa03570a2a34904b377e8f166a644c  models/openocrv2_ar_decoder.safetensors
+          d5b67a0bfe9468ae0aabf7ca1f48d4d1488588182512e16fe6fe1d0b6668ad39  models/openocrv2_ar_preprocess.json
+          HASHES
+
+      - name: Download models from ModelScope & HuggingFace
+        if: ${{ !inputs.ar_only }}
+        run: |
+          mkdir -p models
+          base="https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/onnx"
+          pd="https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.9.2/paddle"
+          hf="https://huggingface.co"
+
+          curl -fL --retry 3 -o models/PP-OCRv6_det_small.onnx        "$base/PP-OCRv6/det/PP-OCRv6_det_small.onnx"
+          curl -fL --retry 3 -o models/PP-OCRv6_rec_small.onnx        "$base/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx"
+          curl -fL --retry 3 -o models/ch_ppocr_mobile_v2.0_cls_mobile.onnx "$base/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.onnx"
+          curl -fL --retry 3 -o models/korean_PP-OCRv5_rec_mobile.onnx "$base/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile.onnx"
+          curl -fL --retry 3 -o models/ppocrv5_korean_dict.txt        "$pd/PP-OCRv5/rec/korean_PP-OCRv5_rec_mobile/ppocrv5_korean_dict.txt"
+          curl -fL --retry 3 -o models/ch_PP-OCRv4_det_mobile.onnx    "$base/PP-OCRv4/det/ch_PP-OCRv4_det_mobile.onnx"
+          curl -fL --retry 3 -o models/ch_PP-OCRv4_rec_mobile.onnx    "$base/PP-OCRv4/rec/ch_PP-OCRv4_rec_mobile.onnx"
+          cp models/ch_PP-OCRv4_det_mobile.onnx models/ch_PP-OCRv4_det_infer.onnx
+          cp models/ch_PP-OCRv4_rec_mobile.onnx models/ch_PP-OCRv4_rec_infer.onnx
+          curl -fL --retry 3 -o models/japan_PP-OCRv4_rec_mobile.onnx "$base/PP-OCRv4/rec/japan_PP-OCRv4_rec_mobile.onnx"
+          curl -fL --retry 3 -o models/ppocr_keys_v1.txt              "$pd/PP-OCRv4/rec/ch_PP-OCRv4_rec_mobile/ppocr_keys_v1.txt"
+          curl -fL --retry 3 -o models/en_dict.txt                    "$pd/PP-OCRv4/rec/en_PP-OCRv4_rec_mobile/en_dict.txt"
+          curl -fL --retry 3 -o models/korean_dict.txt                "$pd/PP-OCRv4/rec/korean_PP-OCRv4_rec_mobile/korean_dict.txt"
+          curl -fL --retry 3 -o models/japan_dict.txt                 "$pd/PP-OCRv4/rec/japan_PP-OCRv4_rec_mobile/japan_dict.txt"
+          curl -fL --retry 3 -o models/arabic_dict.txt                "$pd/PP-OCRv4/rec/arabic_PP-OCRv4_rec_mobile/arabic_dict.txt"
+
+          curl -fL --retry 3 -o models/PP-OCRv6_medium_det_onnx.onnx     "$hf/PaddlePaddle/PP-OCRv6_medium_det_onnx/resolve/main/inference.onnx"
+          curl -fL --retry 3 -o models/PP-OCRv6_medium_rec_onnx.onnx     "$hf/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.onnx"
+          curl -fL --retry 3 -o models/PP-OCRv6_medium_rec_inference.yml "$hf/PaddlePaddle/PP-OCRv6_medium_rec_onnx/resolve/main/inference.yml"
+          python3 -c "import yaml,io; d=yaml.safe_load(io.open('models/PP-OCRv6_medium_rec_inference.yml',encoding='utf-8')); ch=d['PostProcess']['character_dict']; assert len(ch)==18708, len(ch); io.open('models/ppocrv6_chars.txt','w',encoding='utf-8').write('\n'.join(ch)+'\n')"
+
+          curl -fL --retry 3 -o models/PP-OCRv6_tiny_det.onnx "$hf/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/main/inference.onnx"
+          curl -fL --retry 3 -o models/PP-OCRv6_tiny_rec.onnx "$hf/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/resolve/main/inference.onnx"
+          curl -fL --retry 3 -o /tmp/v6_tiny_rec.yml "$hf/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/resolve/main/inference.yml"
+          python3 -c "import yaml,io; d=yaml.safe_load(io.open('/tmp/v6_tiny_rec.yml',encoding='utf-8')); ch=d['PostProcess']['character_dict']; assert len(ch)==6904, len(ch); io.open('models/ppocr_keys_v6_tiny_utf8.txt','w',encoding='utf-8').write('\n'.join(ch)+'\n')"
+
+          curl -fL --retry 3 -o models/PP-OCRv5_korean_rec.onnx "$hf/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.onnx"
+          curl -fL --retry 3 -o /tmp/ko_v5_rec.yml "$hf/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx/resolve/main/inference.yml"
+          python3 -c "import yaml,io; d=yaml.safe_load(io.open('/tmp/ko_v5_rec.yml',encoding='utf-8')); ch=d['PostProcess']['character_dict']; assert len(ch)==11945, len(ch); io.open('models/korean_chars.txt','w',encoding='utf-8').write('\n'.join(ch)+'\n')"
+
+          curl -fL --retry 3 -o models/detector-v4-s_int8.onnx "$hf/ogkalu/comic-text-and-bubble-detector/resolve/main/detector-v4-s_int8.onnx"
+          curl -fL --retry 3 -o models/detector.onnx           "$hf/ogkalu/comic-text-and-bubble-detector/resolve/main/detector.onnx"
+          curl -fL --retry 3 -o models/lama_fp32.onnx          "$hf/Carve/LaMa-ONNX/resolve/main/lama_fp32.onnx"
+          curl -fL --retry 3 -o models/lama-manga.onnx         "$hf/mayocream/lama-manga-onnx/resolve/main/lama-manga.onnx"
+          curl -fL --retry 3 -o models/big-lama.pt             "https://github.com/enesmsahin/simple-lama-inpainting/releases/download/v0.1.0/big-lama.pt"
+
+          curl -fL --retry 3 -o models/openocrv2_rec_ctc.onnx          "$hf/bukuroo/OpenOCRv2-ONNX/resolve/main/openocrv2_rec_ctc.onnx"
+          curl -fL --retry 3 -o models/openocrv2_ctc_characters.json   "$hf/bukuroo/OpenOCRv2-ONNX/resolve/main/openocrv2_ctc_characters.json"
+
+          ls -lh models
+
+      - name: Ensure "models" release exists
+        run: |
+          gh release view models -R "$GITHUB_REPOSITORY" > /dev/null 2>&1 || \
+          gh release create models -R "$GITHUB_REPOSITORY" \
+            --title "OCR Models (mirror)" \
+            --notes "مدل‌های OCR برای دانلود در اپ اندروید — mirror سریع برای ایران"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Upload to models release
+        run: |
+          gh release upload models models/* -R "$GITHUB_REPOSITORY" --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
