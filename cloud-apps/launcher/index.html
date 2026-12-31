@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Manga Cloud</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101118;color:#f6f6fb;font:15px/1.65 system-ui,sans-serif}
+body:before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 75% 0%,#39242c,transparent 58%);z-index:-1}
+main{width:min(475px,94%);margin:clamp(22px,11vh,120px) auto;padding:12px}
+header,nav,.row{display:flex;gap:10px;align-items:center}header{justify-content:center;direction:ltr;margin-bottom:32px;font-size:23px;letter-spacing:-.7px}
+.logo{display:grid;place-items:center;width:44px;height:44px;border-radius:16px;background:#ff584b;box-shadow:0 6px 25px #fc584b33;font-size:27px;font-weight:bold}
+h1{font-size:21px;margin:0 0 18px}article{padding:24px;border:1px solid #ffffff1a;border-radius:26px;background:#1a1b24;box-shadow:0 18px 48px #0003}
+button{color:inherit;font:inherit;font-weight:600;background:#292b38;padding:10px 15px;border:1px solid transparent;cursor:pointer;border-radius:14px;min-height:44px}
+button:disabled{opacity:.6;cursor:progress}button:hover{filter:brightness(1.13)}button:focus-visible{outline:2px solid #ffaba2}
+.row button{flex:1}.row{margin-top:10px}.start{background:#ff584b;color:#160c0c}.login{background:#f8f8fd;color:#171924;width:100%;display:flex;justify-content:center;align-items:center;gap:10px}
+nav{flex-wrap:wrap;margin-bottom:18px}nav button{padding:7px 12px;font-size:14px;direction:ltr}
+.selected{border-color:#ff776c;background:#472c35}.muted{color:#c3c4d2;font-size:14px}.text{background:none;color:#ffaba2}
+#codeRow{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
+#code{font:700 clamp(20px,6vw,28px) monospace;letter-spacing:2px;user-select:all;color:#ffaba2}
+#deviceLink{display:block;text-align:center;padding:11px 0;color:#a6cdff;text-underline-offset:4px;overflow-wrap:anywhere;user-select:text}
+#deviceLink:focus-visible{outline:2px solid currentColor}
+#msg{min-height:25px;margin-bottom:18px;overflow-wrap:anywhere}#notice{color:#ffb6ab}
+#clock{font:600 30px monospace;text-align:center;color:#8ce4c1;margin:20px auto}
+#reader{position:fixed;inset:0;display:flex;flex-direction:column;background:#11121b}
+[hidden]{display:none!important}iframe{display:block;width:100%;flex:1;border:0}#bar{padding:3px 8px;display:flex;align-items:center;justify-content:space-between;font-size:12px}
+#warning:empty{display:none}#bar{flex-wrap:wrap;gap:3px}#bar button{font-size:12px;padding:2px 7px;min-height:30px}#remain{font:600 12px monospace;color:#8ce4c1}
+#reader.reading #bar,#reader:not(.reading) #dial{display:none}
+#dial{pointer-events:none;position:absolute;z-index:2;right:max(6px,env(safe-area-inset-right));top:max(5px,env(safe-area-inset-top));width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+background:radial-gradient(closest-side,#151820 89%,transparent 92%),conic-gradient(#8ce4c1 var(--left,100%),#383b45 0);
+font:600 10px/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#e3fff6}
+#updates{margin:14px 0 0;padding:12px 14px;border:1px solid #ffffff15;background:#1a1b24;border-radius:17px}
+#updates .line{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#updates button{font-size:13px;padding:5px 10px;min-height:36px}
+#updates.available{border-color:#8ce4c17a}
+#updates.available #upText{color:#8ce4c1}
+#upText{font-size:13px}#upVersion{color:#979aac;font:12px monospace}
+#upProgress{width:100%;height:6px;accent-color:#8ce4c1}
+#direct{margin-top:14px;padding:16px 18px;border:1px solid #ffffff1a;border-radius:20px;background:#1a1b24}
+#direct>label:first-child{font-weight:650;font-size:16px}
+#direct .row button{flex:none;padding:8px 13px}
+#webUrl{min-width:0;flex:1;background:#101118;color:#fff;border:1px solid #434554;border-radius:12px;padding:10px;font:16px system-ui}
+#webUrl:focus{outline:2px solid #ffaba2}
+#trust{margin-top:12px;font-size:13px}#trust .row{flex-wrap:wrap}#trust button{font-size:13px;flex:auto}#accept{background:#ace7cd;color:#102017}
+
+#urlError{color:#ffb6ab;font-size:13px}
+#reader.direct #remain,#reader.direct #dial{display:none}
+#domain{direction:ltr;max-width:60%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#c3c4d2}
+@media(max-height:760px){main{margin:12px auto}header{margin-bottom:16px}article{padding:18px}}
+.language{display:flex;align-items:center;gap:7px;position:relative;max-width:100%;width:fit-content;margin-inline-start:auto;margin-bottom:16px;padding:0 10px;background:#1a1b24;border:1px solid #ffffff24;border-radius:22px;color:#dddde8}
+.language svg{flex:none;color:#ff938a}
+.language select{appearance:none;min-width:0;max-width:200px;field-sizing:content;cursor:pointer;background:transparent;color:inherit;font:inherit;font-size:14px;padding:8px 0;min-height:40px;border:0;outline:none}
+.language option{background:#1a1b24;color:#fff}
+.language:focus-within{outline:2px solid #ffaba2}
+.language:after{content:"";width:6px;height:6px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0;pointer-events:none;margin:-4px 3px 0}
+.language select{padding-inline-end:22px;margin-inline-end:-22px}
+header{margin-bottom:20px}
+.language select:disabled{opacity:.85}
+main{margin-block:clamp(10px,3vh,42px)}
+main,.row button,#updates .line>div{min-width:0;overflow-wrap:anywhere}
+.login svg{flex-shrink:0}
+#bar button,#updates button,nav button{max-width:100%;overflow-wrap:anywhere}
+#updates .line{flex-wrap:wrap}
+#updates .line>div{flex:1 1 152px}
+#direct .row button{max-width:45%;overflow-wrap:anywhere}
+#trust .row button{max-width:100%;flex:1 1 124px;padding-inline:8px}
+#home:before{content:'‹';margin-inline-end:4px}
+[dir=rtl] #home:before{content:'›'}
+@media(max-width:370px){article{padding:16px}.logo{width:38px;height:38px;font-size:24px}header{font-size:21px}.row button{padding-inline:8px}}
+</style>
+<main>
+<label class="language">
+<svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M2.5 12h19M4 7h16M4 17h16"/></svg>
+<select id="locale" disabled aria-label="Interface language"><option>Language</option></select>
+</label>
+<header><span class="logo">漫</span><strong>Manga Cloud</strong></header>
+<article>
+<h1 id="title" data-i18n="signIn">Sign in</h1>
+<nav id="tabs"></nav>
+<div class="muted" id="msg" role="status"></div>
+<div id="clock" dir="ltr" hidden></div>
+<div id="device" hidden>
+  <div id="codeRow" hidden><b id="code" dir="ltr"></b><button id="copyCode" data-i18n="copy" aria-live="polite">Copy</button></div>
+  <a id="deviceLink" href="https://github.com/login/device" dir="ltr" target="_blank" rel="noopener noreferrer">https://github.com/login/device</a>
+  <button class="login" id="confirm" data-i18n="confirm" hidden>Copy code and confirm on GitHub</button>
+</div>
+<button id="login" class="login"><svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .7a11.5 11.5 0 0 0-3.64 22.41c.58.11.79-.25.79-.56v-2.24c-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.27-5.24-5.69 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.16 1.18a11 11 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.63 1.58.23 2.75.11 3.04.74.8 1.19 1.83 1.19 3.08 0 4.43-2.7 5.39-5.26 5.68.41.36.78 1.07.78 2.15v3.24c0 .31.21.67.79.56A11.5 11.5 0 0 0 12 .7"/></svg><span data-i18n="login">Sign in with GitHub</span></button>
+<p class="muted" id="publicNotice" hidden>GitHub shows this public link. Anyone with it can use the web app for 60 minutes.</p>
+<div class="row"><button id="start" class="start" hidden data-i18n="start">Start</button><button id="resume" class="start" hidden data-i18n="resume">Open web app</button><button id="stop" hidden data-i18n="stop">End session</button></div>
+<button id="actionsLink" class="text" hidden dir="ltr">GitHub Actions ↗</button>
+<button id="logout" class="text" hidden data-i18n="logout">Sign out</button>
+<div id="notice" role="alert"></div>
+</article>
+<section id="direct">
+<label for="webUrl" data-i18n="direct">Open a web link</label>
+<div class="row"><input type="url" id="webUrl" dir="ltr" placeholder="https://….gradio.live" autocomplete="off" spellcheck="false" inputmode="url"><button class="start" id="openUrl" data-i18n="open">Open</button></div>
+<div class="muted" id="trust" hidden>
+<span data-i18n="trust">Only trust your own site. It will have access to your bookmarks, settings and translation API keys.</span>
+<bdi dir="ltr" id="trustHost" style="display:block;overflow-wrap:anywhere;color:#fff"></bdi>
+<label style="display:block;margin:10px 0"><input type="checkbox" id="allowSources" checked> <span id="sourcesLabel">Use this device for public chapter and title lists</span></label>
+<div class="row"><button id="accept" data-i18n="accept">Trust and load</button><button id="skip" data-i18n="skip">Open without sharing data</button></div>
+</div>
+<div id="urlError" role="alert"></div>
+</section>
+<section id="updates" hidden>
+ <div class="line"><div><div id="upText" role="status"></div><span id="upVersion" dir="ltr"></span></div>
+ <button id="upAction" data-i18n="check">Check for updates</button></div>
+ <label id="upChoice" hidden style="font-size:12px;color:#c3c4d2"><input type="checkbox" id="upAll"> <span data-i18n="full">Download the universal version</span> <bdi id="upAllSize"></bdi></label>
+ <progress id="upProgress" hidden max="100"></progress>
+</section>
+</main>
+<section id="reader" hidden><div id="bar"><button id="home" data-i18n="home">Accounts</button><bdi id="domain"></bdi><span id="warning"></span><span id="remain" dir="ltr"></span></div><span id="dial" dir="ltr" role="timer" aria-label="Time remaining"></span></section>
+<script>
+const $=id=>document.getElementById(id);
+const secret=location.hash.slice(1);
+let openedCode="";
+let slot=0,statusData,frame,active=-1,auto=-1,loading=false;
+let options=[],messages={},fallback={},language='',notice='',linkError='',lastUpdate=null;
+const t=key=>Object.prototype.hasOwnProperty.call(messages,key)?messages[key]:Object.prototype.hasOwnProperty.call(fallback,key)?fallback[key]:'';
+function message(raw){
+ if(!raw)return '';
+ return raw.split('|').map(part=>{
+  const [key,arg]=part.split('#');
+  const label=t(key)||t('failed')||'Request failed.';
+  if(key==='noBrowser')return label+' github.com/login/device';
+  if(key==='noFile')return label+' (manga-web.yml)';
+  return arg?label+' · '+arg:label
+ }).join(' ')
+}
+function warn(key){
+ notice=key;
+ $('notice').textContent=$('warning').textContent=key==='github.com/login/device'?key:message(key)
+}
+function invalidLink(key){
+ linkError=key;
+ $('urlError').textContent=message(key)
+}
+async function setLanguage(code=''){
+ const picker=$('locale');
+ picker.disabled=true;
+ try{
+  const result=await api('language',{Language:code,Preferred:code?[]:navigator.languages||[navigator.language]});
+  if(!result.messages||!result.code)throw Error('Missing language');
+  if(result.options&&!options.length){
+   options=result.options;
+   fallback=result.fallback;
+   picker.replaceChildren(...options.map(item=>{
+    const option=new Option(item.name,item.code);
+    option.lang=item.code;option.dir=item.dir;return option
+   }))
+  }
+  language=result.code;
+  messages=result.messages;
+  picker.value=language;
+  $('publicNotice').textContent=({fa:'لینک وب در GitHub عمومی است. هر کسی با لینک می‌تواند تا ۶۰ دقیقه از برنامه استفاده کند.',ar:'الرابط عام على GitHub. يمكن لأي شخص لديه الرابط استخدام التطبيق لمدة 60 دقيقة.',zh:'链接将公开在 GitHub 上。任何有链接的人均可在 60 分钟内使用应用。',ko:'GitHub에 링크가 공개됩니다. 링크가 있는 누구나 60분 동안 앱을 사용할 수 있습니다.',ja:'GitHub 上でリンクを公開します。リンクを持つ人は誰でも60分間利用できます。'})[language]||'GitHub shows this public link. Anyone with it can use the web app for 60 minutes.';
+  $('sourcesLabel').textContent=({fa:'دریافت فهرست عمومی آثار و فصل‌ها با اینترنت این دستگاه',ar:'جلب قوائم الأعمال والفصول العامة عبر هذا الجهاز',ja:'この端末で公開作品と話の一覧を取得',zh:'使用此设备获取公开作品和章节列表',ko:'이 기기에서 공개 작품 및 회차 목록 가져오기'})[language]||'Use this device for public chapter and title lists';
+  document.documentElement.lang=language;
+  document.documentElement.dir=options.find(item=>item.code===language).dir;
+  picker.title=t('language');
+  picker.setAttribute('aria-label',picker.title);
+  $('dial').setAttribute('aria-label',t('remain'));
+  for(const node of document.querySelectorAll('[data-i18n]'))node.textContent=t(node.dataset.i18n);
+  warn(result.readError?'noSave':notice==='noSave'?'':notice);invalidLink(linkError);
+  if(statusData)render();
+  if(lastUpdate)renderUpdate(lastUpdate)
+ }catch{
+  picker.value=language;
+  if(!options.length){
+   setTimeout(()=>setLanguage(),3000);
+  }else warn('noSave')
+ }finally{picker.disabled=!options.length}
+}
+$('locale').onchange=e=>setLanguage(e.target.value);
+async function api(Op,extra={}){
+ const r=await fetch('/api',{method:'POST',headers:{'X-Cloud':secret,'Content-Type':'application/json'},body:JSON.stringify({Op,Slot:slot,...extra})});
+ if(!r.ok)throw Error(Op==='sourceRead'?r.headers.get('X-Source-Error')||'NETWORK':'Cloud');return r.json()
+}
+async function readOnDevice(URL,Source){
+ if(statusData?.android){
+  try{
+   const r=await fetch('/device-source?url='+encodeURIComponent(URL),{
+     headers:{'X-Cloud':secret},cache:'no-store',credentials:'omit',redirect:'error'
+   });
+   if(r.ok)return await r.text();
+  }catch{/* Older Android shells still have the Go reader. */}
+ }
+ return api('sourceRead',{URL,Source})
+}
+/*SOURCE_PARSER*/
+const localSources=/*DIRECTORY*/[];
+const DIRECT=-2;
+let manual=null;
+function currentEndpoint(){
+ return active===DIRECT?manual:statusData?.slots[active]?.Endpoint
+}
+function showFrame(index=slot,link=''){
+ const direct=index===DIRECT;
+ const url=direct?link:statusData.slots[index].Endpoint.URL;
+ if(!url)return;
+ if(direct||active!==index||frame?.src!==url+'/'){
+  $('reader').classList.remove('reading');
+  $('reader').classList.toggle('direct',direct);
+  $('domain').textContent=direct?new URL(url).host:'';
+  frame?.remove();active=index;frame=document.createElement('iframe');
+  frame.setAttribute('sandbox','allow-forms allow-scripts allow-same-origin allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox');
+  frame.referrerPolicy='no-referrer';frame.src=url;$('reader').append(frame)
+ }
+ $('reader').hidden=false
+}
+let pendingFlush;
+$('home').onclick=async()=>{
+ if(frame){
+  await new Promise(resolve=>{
+   pendingFlush=resolve;
+   if(!command('mtFlush'))resolve();
+   setTimeout(resolve,600)
+  });
+  pendingFlush=null
+ }
+ $('reader').hidden=true;
+ if(active===DIRECT){frame?.remove();frame=null;manual=null;active=-1}
+};
+$('resume').onclick=()=>showFrame();
+let offeredLink='';
+window.cloudOfferLink=link=>{
+ if(!statusData){offeredLink=link;return}
+ $('webUrl').value=link;
+ $('openUrl').click();
+ $('trust').scrollIntoView({block:'center'});
+};
+$('openUrl').onclick=()=>{
+ invalidLink('');
+ let url;
+ try{
+  const raw=$('webUrl').value.trim();
+  url=new URL(raw);
+  if(!/^https:\/\//i.test(raw)||url.protocol!=='https:'||url.username||url.password||!url.hostname)throw Error();
+ }catch{invalidLink('urlError');return}
+ if(!statusData){invalidLink('connecting');return}
+ $('trust').hidden=false;
+ $('trustHost').textContent=url.origin;
+ const open=share=>{
+ $('trust').hidden=true;
+ const proof=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+ manual={URL:url.origin,Proof:proof,share,sources:$('allowSources').checked};
+ auto=-1;warn('');showFrame(DIRECT,url.href);
+ };
+ $('accept').onclick=()=>open(true);
+ $('skip').onclick=()=>open(false);
+};
+$('webUrl').onkeydown=e=>{if(e.key==='Enter')$('openUrl').click()};
+$('webUrl').oninput=()=>{$('trust').hidden=true;invalidLink('')};
+async function copyCode(){
+ const node=$('code'), value=node.textContent;
+ if(!value)return;
+ try{
+  await navigator.clipboard.writeText(value);
+  if(node.textContent===value)$('copyCode').textContent=t('copied')
+ }catch{
+  if(node.textContent!==value)return;
+  getSelection().selectAllChildren(node);
+  try{if(document.execCommand('copy'))$('copyCode').textContent=t('copied')}catch{}
+ }
+}
+$('copyCode').onclick=copyCode;
+$('code').onclick=copyCode;
+$('deviceLink').onclick=e=>{
+ // Windows handles a real new-window link, independently of the automatic launcher.
+ if(statusData.android){
+  e.preventDefault();location.href=$('deviceLink').href
+ }else if(!statusData.windows && $('code').textContent){
+  e.preventDefault();api('device').catch(()=>warn('github.com/login/device'))
+ }
+};
+$('confirm').onclick=()=>{
+ copyCode();
+ $('deviceLink').click()
+};
+function renderDevice(a){
+ const code=a.Code||'';
+ $('device').hidden=a.Busy!=='login'&&!code;
+ $('codeRow').hidden=$('confirm').hidden=!code;
+ // Status polling must not clear a selection made for manual copying.
+ if($('code').textContent!==code){
+  $('code').textContent=code;
+  $('copyCode').textContent=t('copy')
+ }
+}
+function clock(){
+ const t=Math.max(0,(statusData?.slots[slot]?.Endpoint.Expires||0)-Math.floor(Date.now()/1000));
+ $('remain').textContent=$('clock').textContent=[Math.floor(t/3600),Math.floor(t/60)%60,t%60].map(n=>('0'+n).slice(-2)).join(':');
+ const dial=$('dial');
+ dial.textContent=Math.floor(t/60)+':'+String(t%60).padStart(2,'0');
+ dial.style.setProperty('--left',Math.min(100,100*t/3600)+'%')
+}
+function render(){
+ const all=statusData.slots, a=all[slot],ready=!!a.Endpoint.URL;
+ $('title').textContent=t(a.Name?'gitAccount':'signIn')||'Sign in';
+ const buttons=[];
+ function tab(label,i){
+  const b=document.createElement('button');b.textContent=label;b.className=i===slot?'selected':'';
+  b.onclick=()=>{slot=i;auto=-1;warn('');render()};buttons.push(b)
+ }
+ all.forEach((s,i)=>{if(s.Name||s.Busy||s.Code)tab((s.Name?'@'+s.Name:'GitHub')+(s.Endpoint.URL?' ●':''),i)});
+ const free=all.findIndex(s=>!s.Name&&!s.Busy);
+ if(buttons.length&&free>=0)tab('+ '+t('add'),free);
+ $('tabs').replaceChildren(...buttons);$('tabs').hidden=!buttons.length;
+ $('msg').textContent=a.Message?message(a.Message):t('choose');
+ const actions=$('actionsLink');
+ const run=a.Run||a.UnconfirmedRun;
+ const showActions=!!run||/^(actionsOff|actionsLimited|activationFailed|disabled|notRegistered|runFailed|access|invalidRequest|registering)(?:[|#]|$)/.test(a.Message||'');
+ actions.hidden=!a.Name||!showActions;
+ if(!actions.hidden){
+  const target='https://github.com/'+encodeURIComponent(a.Name)+'/'+encodeURIComponent(a.Repo||'Manga-AutoTranslate')+'/actions'+(run?'/runs/'+run:'');
+  actions.textContent='GitHub Actions ↗'+(run?'  ·  '+run:'');
+  actions.onclick=()=>{if(statusData.android)location.href=target;else api('directSite',{URL:target}).catch(()=>warn('browserError'))}
+ }
+ renderDevice(a);
+ if(!statusData.android && !statusData.windows && a.Code && openedCode!==a.Code){
+  openedCode=a.Code;
+  api('device').catch(()=>warn('github.com/login/device'))
+ }
+ $('login').hidden=!!(a.Name||a.Busy);$('start').hidden=!a.Name||!!(a.Busy||a.Run);
+ $('publicNotice').hidden=$('logout').hidden=$('start').hidden;
+ $('stop').hidden=!(run||a.Busy);$('stop').disabled=a.Busy==='stop';
+ $('stop').textContent=t(a.Busy==='stop'?'stopping':run?'stop':'cancel');
+ $('resume').hidden=$('clock').hidden=!ready;clock();
+ if(active>=0&&!all[active].Endpoint.URL){$('reader').hidden=true;frame?.remove();frame=null;active=-1}
+ if(ready&&auto===slot){auto=-1;showFrame()}
+}
+async function refresh(){
+ if(loading)return;loading=true;
+ try{
+  statusData=await api('status');
+  if(offeredLink){window.cloudOfferLink(offeredLink);offeredLink=''}
+  if(!window.initialized){window.initialized=true;slot=Math.max(0,statusData.slots.findIndex(s=>s.Name||s.Busy))}
+  render()
+ }catch{warn('disconnected')}finally{loading=false}
+}
+for(const op of ['start','stop','login','logout'])$(op).onclick=async()=>{
+ warn('');auto=op==='start'?slot:-1;
+ try{await api(op);await refresh();if(op==='login')setTimeout(refresh,600)}catch{warn('failed')}
+};
+// The Windows host owns a separate top-level WebView. Never give the
+// untrusted reader the launcher's profile bridge or execute its messages.
+const winReader=window.chrome?.webview?.postMessage?window.chrome.webview:null;
+let readerOwner=null;
+function originalSite(raw){
+ const url=new URL(raw);
+ if(url.protocol!=='https:'||url.username||url.password)throw Error();
+ const match=url.hostname.match(/^([a-z0-9-]+)\.translate\.goog$/i);
+ if(match){
+  const host=match[1].replace(/--|-/g,x=>x==='--'?'-':'.');
+  if(!host.includes('.')||host.split('.').some(s=>!s||s.startsWith('-')||s.endsWith('-')))throw Error();
+  url.hostname=host;
+  for(const key of [...url.searchParams.keys()])if(key.startsWith('_x_tr_'))url.searchParams.delete(key)
+ }
+ return url.href
+}
+winReader?.addEventListener('message',e=>{
+ const dest=currentEndpoint();
+ if(!readerOwner||readerOwner.frame!==frame||readerOwner.proof!==dest?.Proof||$('reader').hidden)return;
+ try{
+  const chapters=e.data.startsWith('MTCHAPTER ');
+  const links=JSON.parse(chapters?e.data.slice(10):e.data);
+  if(!Array.isArray(links)||!links.length||links.length>(chapters?30:400))return;
+  for(const link of links){
+   if(typeof link!=='string'||link.length>4096||/\s/.test(link)||!/^https:\/\//.test(link))return;
+   const url=new URL(link);
+   if(url.username||url.password)return
+  }
+  const hosts=[...new Set(links.map(link=>new URL(link).host))];
+  if(hosts.length>16)return;
+  if(confirm(links.length+' × '+hosts.join(', ')+' → Manga Cloud\n'+links[0].slice(0,200)+'\n'+new URL(dest.URL).origin)){
+   readerOwner=null;
+   window.cloudLinks(links.join('\n'));
+   winReader.postMessage('close')
+  }
+ }catch{}
+});
+addEventListener('message',async e=>{
+ const dest=currentEndpoint(),d=e.data,direct=active===DIRECT;
+ if(!frame||e.source!==frame.contentWindow||!dest||e.origin!==dest.URL||!d)return;
+ const info={Slot:direct?0:active,URL:e.origin};
+ try{
+  if(d.type==='mtSourceHello'){
+   e.source.postMessage({type:'mtSourceHost',allowed:!direct||dest.sources},e.origin);
+   return
+  }
+  if(d.type==='mtSourceQuery'){
+   const port=e.ports[0],req=d.request;
+   if(!port)return;
+   try{
+    if((direct&&!dest.sources)||!req||!['catalog','chapters','brief','browse','cover'].includes(req.op))throw Error();
+    const result=await sourceMetadata(req,localSources,(URL,Source)=>{
+     if(currentEndpoint()?.Proof!==dest.Proof||e.source!==frame?.contentWindow)throw Error();
+     return readOnDevice(URL,Source)
+    });
+    if(e.source===frame?.contentWindow&&currentEndpoint()?.Proof===dest.Proof)port.postMessage({ok:true,result})
+   }catch(err){
+    const reason=/^(HTTP [45]\d\d|TLS|DNS|TIMEOUT|NETWORK)$/.test(err?.message)?err.message:'FORMAT';
+    port.postMessage({ok:false,reason})
+   }finally{port.close()}
+   return
+  }
+  if(d.type==='mtReading' && d.proof===dest.Proof){
+   $('reader').classList.toggle('reading',d.open===true)
+  }else if(d.type==='mtReady'){
+   if(direct&&d.protocol!==2)return;
+   $('reader').classList.remove('reading');
+   const keys=direct&&!dest.share?[]:statusData.keys;
+   const data=direct&&!dest.share?{}:await api(direct?'directLoad':'load',info);
+   if((!direct||dest.share)&&!data['mt.ui']&&language)data['mt.ui']=language;
+   if(e.source!==frame?.contentWindow||currentEndpoint()?.Proof!==dest.Proof)return;
+   e.source.postMessage({type:'mtRestore',proof:dest.Proof,keys,data,direct,publicPreview:!direct},e.origin)
+  }else if(d.type==='mtSave'){
+   if(!direct||(dest.share&&d.proof===dest.Proof)){
+    await api(direct?'directSave':'save',{...info,Data:d.data,Removed:d.removed});
+    const webLanguage=d.data?.['mt.ui'];
+    if(webLanguage&&webLanguage!==language&&options.some(o=>o.code===webLanguage))await setLanguage()
+   }
+   if(d.ack&&d.proof===dest.Proof)pendingFlush?.();
+  }else if(d.type==='mtStorageError')warn('storageError');
+  // Older web pages only understand the Android flag for native site opening.
+  else if(d.type==='mtShellPing')e.source.postMessage({type:'mtShellPong',shell:'neutralino',android:statusData.android||!!winReader,nativeBrowser:!!winReader,direct},e.origin);
+  else if((d.type==='mtOpenSite'||d.type==='mtOpenSys')&&/^https:\/\//.test(d.url)){
+   const address=d.type==='mtOpenSite'?originalSite(d.url):d.url;
+   if(direct&&!confirm(t('openSite')+'\n'+new URL(address).origin))return;
+   if(winReader&&d.type==='mtOpenSite'){
+    readerOwner={frame,proof:dest.Proof};
+    winReader.postMessage('labels '+['go','capture','extract'].map(k=>t(k).replace(/[\r\n]/g,' ')).join('\n'));
+    winReader.postMessage('open '+address);
+    return
+   }
+   if(statusData.android)location.href=address;
+   else await api(direct?'directSite':'site',{...info,URL:address})
+  }
+ }catch{warn('syncError')}
+});
+function command(type){
+ const dest=currentEndpoint();
+ if(!frame||$('reader').hidden||!dest?.URL)return false;
+ frame.contentWindow.postMessage({type,proof:dest.Proof},dest.URL);
+ return true
+}
+window.cloudBack=()=>command('mtBack');
+addEventListener('keydown',e=>{if(e.key==='Escape'&&window.cloudBack())e.preventDefault()});
+window.cloudLinks=links=>{
+ const dest=currentEndpoint();
+ if(frame&&dest?.URL)frame.contentWindow.postMessage({type:'mtChapterLinks',proof:dest.Proof,links},dest.URL);
+};
+async function poll(){await refresh();setTimeout(poll,statusData?.slots.some(s=>s.Busy)?1200:5000)}
+let updateTimer,updateState='';
+async function update(op){
+ clearTimeout(updateTimer);
+ $('upAction').disabled=true;
+ let u;
+ try{u=await api(op)}catch{u={State:'offline'}}
+ lastUpdate=u;
+ renderUpdate(u);
+ if(u.State==='checking'||u.State==='downloading')updateTimer=setTimeout(()=>update('updateState'),650);
+ else if(!['available','retry','ready','installed'].includes(u.State))updateTimer=setTimeout(()=>update('updateCheck'),6*3600000);
+}
+function renderUpdate(u){
+ const state=updateState=u.State;
+ const busy=state==='checking'||state==='downloading';
+ const available=state==='available'||state==='retry';
+ $('updates').hidden=false;
+ $('updates').classList.toggle('available',available||state==='ready');
+ $('upText').textContent=(t(state)||'Manga Cloud')+(state==='downloading'?' · '+u.Percent+'%':'');
+ $('upVersion').textContent=(u.Current||'')+(u.Version?' → '+u.Version:'');
+ const mb=n=>(n/1e6).toFixed(1)+' MB';
+ $('upChoice').hidden=!(available&&u.UniversalSize);
+ if(available&&u.Size){
+  $('upVersion').textContent+=' · '+(u.Variant||'')+' '+mb(u.Size);
+  $('upAllSize').textContent='Universal · '+mb(u.UniversalSize||0)
+ }
+ $('upProgress').hidden=state!=='downloading';
+ $('upProgress').value=u.Percent||0;
+ $('upAction').disabled=busy;
+ $('upAction').hidden=busy||state==='installed';
+ $('upAction').className=available||state==='ready'?'start':'';
+ $('upAction').textContent=t(state==='ready'?'install':available?(statusData?.android?'download':'both'):'check')||'Check for updates';
+}
+$('upAction').onclick=()=>{
+ if(updateState==='ready'){location.href='mangacloud://install';return}
+ const all=!$('upChoice').hidden && $('upAll').checked;
+ update(updateState==='available'||updateState==='retry'?(all?'updateUniversal':'updateDownload'):'updateCheck')
+};
+setLanguage().then(()=>{poll();setInterval(clock,1000);update('updateCheck')});
+</script>
+</html>

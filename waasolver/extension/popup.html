@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>AI Studio Cookie</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="head">
+    <span class="logo">AI Studio Cookie</span>
+    <span id="statusDot" class="dot"></span>
+  </div>
+  <div class="status">
+    <div id="statusTitle">آماده</div>
+    <div id="statusDetail">اول در همین مرورگر وارد aistudio.google.com شو (با همهٔ جیمیل‌ها)، بعد دکمهٔ زیر را بزن — خودش تک‌تکِ حساب‌ها را پیدا می‌کند و اسمِ هر جیمیل را می‌نویسد.</div>
+  </div>
+  <div class="btns">
+    <button id="btnGrab" class="primary">دریافت کوکی</button>
+  </div>
+  <div id="accountList" class="accounts hidden"></div>
+  <textarea id="out" readonly placeholder="خروجی base64 (همهٔ جیمیل‌ها) اینجا می‌آید"></textarea>
+  <p class="small" id="hint">خروجی کپی شد — در اپ، بخشِ AI Studio، آن را بچسبان و «ثبت و ذخیرهٔ همهٔ جیمیل‌ها» را بزن.</p>
+  <div id="toast" class="hidden"></div>
+  <script src="popup.js"></script>
+</body>
+</html>

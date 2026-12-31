@@ -1,0 +1,225 @@
+name: Build Cloud Apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/sign-apks.sh"
+      - "cloud-apps/**"
+      - "keys/**"
+      - ".github/workflows/cloud-apps.yml"
+      - "VERSION"
+
+permissions:
+  contents: read
+
+jobs:
+  android-runtime:
+    if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {abi: arm64-v8a, arch: arm64, prefix: aarch64}
+          - {abi: armeabi-v7a, arch: arm, prefix: armv7a}
+          - {abi: x86, arch: "386", prefix: i686}
+          - {abi: x86_64, arch: amd64, prefix: x86_64}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: cli/cli
+          ref: 2f28d66fec4786d7e0fe6e549407932b73435b81 # v2.108.0
+          path: gh-src
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: gh-src/go.sum
+      - name: Compile GitHub CLI and local Cloud controller
+        run: |
+          set -eu
+          export GOOS=android GOARCH=${{ matrix.arch }} CGO_ENABLED=1
+          export CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.prefix }}-linux-android24-clang"
+          if [ "$GOARCH" = arm ]; then
+            export CC="${CC/android24/androideabi24}"
+            export GOARM=7
+          fi
+          dest="$PWD/out/${{ matrix.abi }}"
+          mkdir -p "$dest"
+          (cd gh-src && go build -buildmode=pie -trimpath -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$dest/libgh.so" ./cmd/gh)
+          VC=$(sed -n 's/^versionCode=//p' VERSION | tr -d '[:space:]')
+          VN=$(sed -n 's/^versionName=//p' VERSION | tr -d '[:space:]')
+          (cd cloud-apps/launcher && go build -buildmode=pie -trimpath -ldflags="-s -w -X main.buildCode=$VC -X main.buildName=$VN -extldflags=-Wl,-z,max-page-size=16384" -o "$dest/libcloud.so" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-${{ matrix.abi }}
+          path: out/
+          retention-days: 1
+
+  build:
+    needs: android-runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: runtime-*
+          merge-multiple: true
+          path: cloud-apps/android/app/src/main/jniLibs
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Check controller
+        working-directory: cloud-apps/launcher
+        run: |
+          go test ./...
+          test "$(find ../android/app/src/main/jniLibs -name '*.so' | wc -l)" = 8
+
+      - name: JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build four Android Cloud APKs and Universal
+        working-directory: cloud-apps/android
+        run: |
+          VC=$(sed -n 's/^versionCode=//p' "$GITHUB_WORKSPACE/VERSION" | tr -d '[:space:]')
+          VN=$(sed -n 's/^versionName=//p' "$GITHUB_WORKSPACE/VERSION" | tr -d '[:space:]')
+          echo "cloudVersionCode=$VC cloudVersionName=$VN"
+          gradle :app:assembleRelease \
+            -PcloudVersionCode="$VC" -PcloudVersionName="$VN"
+          mkdir -p "$GITHUB_WORKSPACE/dist"
+          python3 ../package_apks.py app/build/outputs/apk/release "$GITHUB_WORKSPACE/dist"
+
+      - name: Sign and verify Android releases
+        env:
+          MANGA_SIGNING_B64: ${{ secrets.MANGA_SIGNING_B64 }}
+          MANGA_SIGNING_PASSWORD: ${{ secrets.MANGA_SIGNING_PASSWORD }}
+        run: bash .github/sign-apks.sh dist/*.apk
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build desktop shells (Neutralino — linux x64/arm64/armhf)
+        working-directory: cloud-apps/desktop
+        run: |
+          npm install --no-fund --no-audit @neutralinojs/neu@11.8.0
+          npx neu update
+          npx neu build --release
+          ls -la dist/MangaCloud
+          VC=$(sed -n 's/^versionCode=//p' "$GITHUB_WORKSPACE/VERSION" | tr -d '[:space:]')
+          VN=$(sed -n 's/^versionName=//p' "$GITHUB_WORKSPACE/VERSION" | tr -d '[:space:]')
+          package_linux() {
+            local label=$1 arch=$2 cpu=$3 hash=$4
+            local dest="$PWD/pkg/$label"
+            mkdir -p "$dest/tools"
+            curl -fsSL "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_linux_$cpu.tar.gz" -o gh.tar.gz
+            echo "$hash  gh.tar.gz" | sha256sum -c -
+            tar xzf gh.tar.gz --strip-components=2 -C "$dest/tools" "gh_2.108.0_linux_$cpu/bin/gh"
+            cp ../launcher/GITHUB-CLI-LICENSE "$dest/"
+            cp "dist/MangaCloud/MangaCloud-linux_$label" "$dest/MangaShell"
+            chmod +x "$dest/MangaShell" "$dest/tools/gh"
+            cp dist/MangaCloud/resources.neu "$dest/"
+            (cd ../launcher && GOARCH="$arch" CGO_ENABLED=0 go build -ldflags="-s -w -X main.buildCode=$VC -X main.buildName=$VN" -o "$dest/MangaCloud" .)
+            tar -C "$dest" -czf "$GITHUB_WORKSPACE/dist/MangaCloud-Linux-$label.tar.gz" .
+          }
+          package_linux x64 amd64 amd64 09e70fd99387e52be0194131aafbac111d3404970ccc0a936f77654bba5f691e
+          package_linux arm64 arm64 arm64 46bb1b078dc84ce817b6a14dc1eeb3e1d7c7e6c16f61a84b73ed8a2f4466df02
+          package_linux armhf arm armv6 f29480e946c6db6033b9da3ef9e335a123047db7f8b5093b01a742801d876460
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-mobile-linux
+          path: dist/MangaCloud-*
+
+  windows:
+    if: github.repository == 'amirwolf512k/Manga-AutoTranslate'
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, label: x64, digest: fbf16c540c4c167fd0b55da15e52cd62ee47a36bdb54e3092583699eff301ef7}
+          - {arch: "386", label: x86, digest: 98b271472aad678952b86dae3dc9a564b0f9699e1d9d43f48977e35c8407f47d}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Get WebView2 and GitHub CLI
+        run: |
+          mkdir pkg
+          mkdir pkg/tools
+          curl.exe -fsSL -o wv2.zip "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40"
+          Expand-Archive wv2.zip -DestinationPath wv2sdk
+          curl.exe -fsSL -o gh.zip "https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_windows_${{ matrix.arch }}.zip"
+          if ((Get-FileHash gh.zip).Hash -ne '${{ matrix.digest }}') { throw 'GitHub CLI digest mismatch' }
+          Expand-Archive gh.zip -DestinationPath ghcli
+          Get-ChildItem ghcli -Recurse -Filter gh.exe | Copy-Item -Destination pkg/tools
+          Copy-Item cloud-apps/launcher/GITHUB-CLI-LICENSE pkg
+          if (!(Test-Path pkg/tools/gh.exe)) { throw 'Missing CLI' }
+      - name: Compile WebView2 host
+        shell: cmd
+        run: |
+          set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+          for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSPATH=%%i"
+          call "%VSPATH%\VC\Auxiliary\Build\vcvarsall.bat" ${{ matrix.label }}
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DUNICODE /D_UNICODE /Iwv2sdk\build\native\include cloud-apps\desktop\win32\cloud.cpp /Fe:pkg\MangaShell.exe /link /SUBSYSTEM:WINDOWS /LIBPATH:wv2sdk\build\native\${{ matrix.label }} WebView2LoaderStatic.lib user32.lib ole32.lib oleaut32.lib shell32.lib advapi32.lib uuid.lib shlwapi.lib version.lib
+      - name: Package controller
+        run: |
+          $env:GOARCH='${{ matrix.arch }}'
+          $version = ConvertFrom-StringData (Get-Content VERSION -Raw)
+          go -C cloud-apps/launcher build -ldflags="-s -w -H windowsgui -X main.buildCode=$($version.versionCode) -X main.buildName=$($version.versionName)" -o "$pwd/pkg/MangaCloud.exe" .
+          if (!(Test-Path pkg/MangaCloud.exe)) { throw 'Missing controller' }
+          Compress-Archive -Path pkg/* -DestinationPath MangaCloud-Windows-${{ matrix.label }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-${{ matrix.label }}
+          path: MangaCloud-Windows-*.zip
+
+  release:
+    needs: [build,windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          merge-multiple: true
+          path: dist
+      - name: Publish Cloud packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(find dist -type f | wc -l)" = 10
+          version=$(sed -n 's/^versionName=//p' VERSION)
+          grep -qx 'cloudRelease=clouds' VERSION
+          test -n "$version"
+          if gh release view clouds --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload clouds dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit clouds --title "Manga Cloud $version" --repo "$GITHUB_REPOSITORY" --notes "Manga Cloud · GitHub login · Android, Linux, Windows"
+          else
+            gh release create clouds dist/* --repo "$GITHUB_REPOSITORY" --target main --title "Manga Cloud $version" --notes "GitHub login · Android, Linux, Windows"
+          fi
+          # Last transition manifest for 645/646, which cannot read VERSION yet.
+          if grep -qx 'versionCode=647' VERSION; then
+            python3 cloud-apps/release_manifest.py VERSION dist > cloud-update.json
+            gh release upload clouds cloud-update.json --repo "$GITHUB_REPOSITORY" --clobber
+          fi

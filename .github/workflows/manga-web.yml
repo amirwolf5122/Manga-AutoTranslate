@@ -1,0 +1,89 @@
+name: Manga Web (موقت)
+
+# Supports Cloud reader navigation and embedded browser commands.
+run-name: Manga Web public preview
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      web_minutes:
+        description: "مدت باز بودن وب (دقیقه) — بعدش حتماً خاموش می‌شود"
+        required: false
+        default: "60"
+        type: string
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get install -y libgl1 libglib2.0-0 libsm6 libxext6 libxrender-dev
+
+      - name: Download fonts
+        run: |
+          set -e
+          mkdir -p fonts
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Bold.ttf" -o fonts/Vazirmatn-Bold.ttf
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/vazirmatn/master/fonts/ttf/Vazirmatn-Regular.ttf" -o fonts/Vazirmatn-Regular.ttf
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/shabnam-font/master/dist/Shabnam-Bold.ttf" -o fonts/Lalezar-Regular.ttf
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/gandom-font/master/dist/Gandom.ttf" -o fonts/Gandom.ttf
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/nahid-font/master/dist/Nahid.ttf" -o fonts/Nahid.ttf
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/sahel-font/master/dist/Sahel.ttf" -o fonts/Sahel.ttf
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/samim-font/master/dist/Samim-Bold.ttf" -o fonts/Samim-Bold.ttf
+          curl -fL "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" -o fonts/Amiri-Regular.ttf
+          curl -fL "https://raw.githubusercontent.com/rastikerdar/shabnam-font/master/dist/Shabnam-Bold.ttf" -o fonts/Shabnam-Bold.ttf
+          ls -la fonts/
+
+      - name: Start temporary web preview
+        id: preview
+        env:
+          MANGA_APP_PORT: "7860"
+          MANGA_SHARE: "1"
+          MANGA_BORE: "off"
+          MINUTES: ${{ inputs.web_minutes }}
+        run: |
+          set -eu
+          umask 077
+          [[ "$MINUTES" =~ ^[1-9][0-9]{0,2}$ ]] && (( MINUTES >= 5 && MINUTES <= 300 )) || MINUTES=60
+          LOG="$RUNNER_TEMP/web_run.log"
+          python -u manga_app.py --web > "$LOG" 2>&1 < /dev/null &
+          pid=$!
+          echo "$pid" > "$RUNNER_TEMP/web.pid"
+          for i in {1..300}; do
+            kill -0 "$pid" || { echo "::error::Web process exited during startup"; exit 1; }
+            url=$(grep -oE 'https://[a-zA-Z0-9-]+\.gradio\.live' "$LOG" | tail -1 || true)
+            if [[ -n "$url" ]]; then break; fi
+            sleep 2
+          done
+          [[ -n "$url" ]] || { echo "::error::No share URL"; exit 1; }
+          expires=$(( $(date +%s) + MINUTES * 60 ))
+          echo "$expires" > "$RUNNER_TEMP/web.expires"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Public web preview: $url"
+          echo "### [Open Manga Web]($url)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Public Manga Web ${{ steps.preview.outputs.url }}
+        run: |
+          pid=$(cat "$RUNNER_TEMP/web.pid")
+          expires=$(cat "$RUNNER_TEMP/web.expires")
+          while (( $(date +%s) < expires )); do
+            kill -0 "$pid" || exit 1
+            sleep 5
+          done
+      - name: Stop preview
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/web.pid" ]; then kill "$(cat "$RUNNER_TEMP/web.pid")" || true; fi
+          rm -f "$RUNNER_TEMP/web_run.log"
